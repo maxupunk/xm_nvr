@@ -43,6 +43,12 @@ blueprint:
       default: conversation.home_assistant
       selector:
         conversation_agent:
+    idioma:
+      name: Idioma do comando
+      description: Vale mesmo que o Home Assistant esteja em outro idioma.
+      default: pt-BR
+      selector:
+        language:
     permitidos:
       name: Assuntos permitidos
       description: O comando precisa conter uma destas palavras.
@@ -94,6 +100,7 @@ actions:
       - action: conversation.process
         data:
           agent_id: !input agente
+          language: !input idioma
           text: "{{ comando }}"
         response_variable: conversa
       - action: tts.speak

@@ -15,6 +15,7 @@ from homeassistant.components.ffmpeg import get_ffmpeg_manager
 from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_USERNAME
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.util.language import matches
 
 from .const import DOMAIN
 
@@ -97,8 +98,10 @@ async def record_speech(
 async def transcribe(hass: HomeAssistant, engine_id: str, language: str, pcm: bytes) -> str:
     """Converte a gravação em texto com um serviço de fala do Home Assistant."""
     engine = stt.async_get_speech_to_text_entity(hass, engine_id)
+    # Os serviços declaram o idioma de formas diferentes: "pt-BR" ou só "pt".
+    supported = matches(language, engine.supported_languages) if engine else []
     metadata = stt.SpeechMetadata(
-        language=language,
+        language=supported[0] if supported else language,
         format=stt.AudioFormats.WAV,
         codec=stt.AudioCodecs.PCM,
         bit_rate=stt.AudioBitRates.BITRATE_16,

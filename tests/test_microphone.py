@@ -113,9 +113,10 @@ async def test_listen(
         talk.playing = False
 
     talk.play.side_effect = play
-    engine = MagicMock()
+    engine = MagicMock(supported_languages=["en", "pt"])
 
-    async def process_audio(_metadata: stt.SpeechMetadata, stream: object) -> stt.SpeechResult:
+    async def process_audio(metadata: stt.SpeechMetadata, stream: object) -> stt.SpeechResult:
+        assert metadata.language == "pt"
         heard.extend([chunk async for chunk in stream])
         return stt.SpeechResult("acenda a luz", stt.SpeechResultState.SUCCESS)
 

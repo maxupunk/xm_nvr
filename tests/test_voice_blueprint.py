@@ -42,6 +42,7 @@ async def test_command(
         return {SPEAKER: {"text": heard}}
 
     async def process(call: ServiceCall) -> dict:
+        assert call.data["language"] == "pt-BR"
         commands.append(call.data["text"])
         return {"response": {"speech": {"plain": {"speech": "Feito"}}}}
 
