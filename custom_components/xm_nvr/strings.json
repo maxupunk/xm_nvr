@@ -107,11 +107,11 @@
   "services": {
     "listen": {
       "name": "Listen to the camera",
-      "description": "Listens to the camera microphone for a few seconds and returns what was said.",
+      "description": "Listens to the camera microphone and returns what was said.",
       "fields": {
         "duration": {
           "name": "Duration",
-          "description": "How long to listen."
+          "description": "How long to listen at most. It stops when the person finishes speaking."
         },
         "stt_entity_id": {
           "name": "Speech-to-text",
@@ -124,6 +124,10 @@
         "filename": {
           "name": "File",
           "description": "Optional. Also saves the recording to this WAV file."
+        },
+        "chime": {
+          "name": "Chime",
+          "description": "Plays a short sound when the camera starts listening."
         }
       }
     }

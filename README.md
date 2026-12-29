@@ -60,15 +60,15 @@ data:
 
 ## Ouvir pelas câmeras
 
-A ação **Ouvir a câmera** (`xm_nvr.listen`) ouve o microfone por alguns segundos e devolve o que foi
-dito, usando o serviço de fala (STT) que você escolher, local ou na nuvem.
+A ação **Ouvir a câmera** (`xm_nvr.listen`) toca um sinal, ouve até a pessoa parar de falar e devolve o
+que foi dito, usando o serviço de fala (STT) que você escolher, local ou na nuvem.
 
 ```yaml
 action: xm_nvr.listen
 target:
   entity_id: media_player.nvr_recepcao_speaker
 data:
-  duration: 8
+  duration: 8  # tempo máximo
   stt_entity_id: stt.faster_whisper
 response_variable: escuta
 ```
@@ -76,7 +76,22 @@ response_variable: escuta
 - O texto fica em `escuta['media_player.nvr_recepcao_speaker'].text`.
 - Só ouve quando a ação é chamada, e nada é guardado, a menos que você informe `filename`.
 - O microfone precisa estar ligado na câmera, e o usuário do NVR, ter visualização ao vivo.
-- Espere a câmera terminar de falar: o microfone também capta o alto-falante dela.
+- Se ninguém falar, o texto volta vazio e nada é enviado para a transcrição.
+- O microfone também capta o alto-falante: espere a câmera terminar um aviso antes de chamar a ação.
+
+## Comando de voz pela câmera
+
+O blueprint **Comando de voz pela câmera** (`blueprints/automation/xm_nvr/comando_por_voz.yaml`) atende
+quem o [HA Vision](https://github.com/maxupunk/ha-vision) conhece:
+
+1. A pessoa olha para a câmera por 2 segundos, com **Detectar olhar** ligado no HA Vision.
+2. A câmera toca um sinal e ouve.
+3. Se a frase tiver o nome escolhido ("Jarvis, acenda a luz da sala"), o comando é executado e
+   respondido pela câmera. Sem o nome, nada acontece.
+
+> **Uma foto pode enganar o reconhecimento de rosto.** Por isso só valem os assuntos permitidos (de
+> fábrica, luzes e perguntas), e portas, fechaduras e alarmes ficam bloqueados. Libere ao Assist apenas
+> o que você aceita controlar assim.
 
 ## Luz por presença
 

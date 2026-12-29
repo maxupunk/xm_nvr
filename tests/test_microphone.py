@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import AsyncIterator
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 import wave
@@ -14,12 +15,51 @@ from homeassistant.helpers import entity_registry as er
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from custom_components.xm_nvr import microphone as mic
 from custom_components.xm_nvr.const import DOMAIN
 
 from .conftest import INFO
 from .test_integration import setup
 
-PCM = b"\x01\x00" * 16000
+BASE = "custom_components.xm_nvr.microphone"
+SILENCE, SPEECH, CHIME = (bytes([n, 0]) * (mic.CHUNK_BYTES // 2) for n in (0, 1, 2))
+
+
+@pytest.fixture(autouse=True)
+def fake_vad():
+    """Considera fala apenas os blocos ``SPEECH``."""
+    enhancer = MagicMock()
+    enhancer.enhance_chunk.side_effect = lambda chunk, _ts: MagicMock(
+        speech_probability=float(chunk == SPEECH)
+    )
+    with patch(f"{BASE}.MicroVadSpeexEnhancer", return_value=enhancer):
+        yield
+
+
+async def chunks(*parts: tuple[bytes, int]) -> AsyncIterator[bytes]:
+    for chunk, count in parts:
+        for _ in range(count):
+            yield chunk
+
+
+async def test_recording_ends_when_the_person_stops_talking() -> None:
+    ready = asyncio.Event()
+    ready.set()
+    audio = chunks((SILENCE, 100), (SPEECH, 200), (SILENCE, 1000))
+    pcm = await mic.record_speech(audio, 20, ready)
+    assert len(pcm) / mic.CHUNK_BYTES == pytest.approx(400, abs=5)
+    # Pausa curta no meio da frase não encerra.
+    audio = chunks((SPEECH, 150), (SILENCE, 60), (SPEECH, 100), (SILENCE, 1000))
+    pcm = await mic.record_speech(audio, 20, ready)
+    assert len(pcm) / mic.CHUNK_BYTES == pytest.approx(410, abs=5)
+
+
+async def test_recording_limits() -> None:
+    ready = asyncio.Event()
+    ready.set()
+    assert await mic.record_speech(chunks((SILENCE, 1000)), 2, ready) == b""
+    pcm = await mic.record_speech(chunks((SPEECH, 1000)), 2, ready)
+    assert len(pcm) == 200 * mic.CHUNK_BYTES
 
 
 async def listen(hass: HomeAssistant, **data: object) -> dict:
@@ -29,7 +69,7 @@ async def listen(hass: HomeAssistant, **data: object) -> dict:
     result = await hass.services.async_call(
         DOMAIN,
         "listen",
-        {"entity_id": entity_id, "duration": 1, **data},
+        {"entity_id": entity_id, "duration": 5, **data},
         blocking=True,
         return_response=True,
     )
@@ -40,41 +80,82 @@ async def test_listen(
     hass: HomeAssistant, entry: MockConfigEntry, open_mock: AsyncMock, tmp_path: Path
 ) -> None:
     await setup(hass, entry)
-    process = MagicMock(communicate=AsyncMock(return_value=(PCM, None)), wait=AsyncMock())
-    engine = MagicMock()
+    order: list[str] = []
     heard: list[bytes] = []
+    source = [(SPEECH, 100), (SILENCE, 500)]
+    process = MagicMock(wait=AsyncMock())
+
+    async def fake_exec(*args: str, **kwargs: object) -> MagicMock:
+        order.append("microfone")
+        url = next(arg for arg in args if arg.startswith("rtsp://"))
+        assert "&channel=1&" in url
+        # As mensagens do ffmpeg trazem o endereço com a senha.
+        assert kwargs["stderr"] == asyncio.subprocess.DEVNULL
+        stream = chunks((SILENCE, 1), *source)
+
+        async def read(_size: int) -> bytes:
+            await asyncio.sleep(0)
+            while talk.playing:
+                return CHIME
+            async for chunk in stream:
+                return chunk
+            raise asyncio.IncompleteReadError(b"", 1)
+
+        process.stdout.readexactly = read
+        return process
+
+    talk = AsyncMock(playing=False)
+
+    async def play(_audio: object) -> None:
+        order.append("sinal")
+        talk.playing = True
+        await asyncio.sleep(0.05)
+        talk.playing = False
+
+    talk.play.side_effect = play
+    engine = MagicMock()
 
     async def process_audio(_metadata: stt.SpeechMetadata, stream: object) -> stt.SpeechResult:
         heard.extend([chunk async for chunk in stream])
         return stt.SpeechResult("acenda a luz", stt.SpeechResultState.SUCCESS)
 
     engine.internal_async_process_audio_stream = process_audio
-    base = "custom_components.xm_nvr.microphone"
     with (
-        patch(f"{base}.asyncio.create_subprocess_exec", AsyncMock(return_value=process)) as run,
-        patch(f"{base}.stt.async_get_speech_to_text_entity", return_value=engine) as get_engine,
+        patch(f"{BASE}.asyncio.create_subprocess_exec", side_effect=fake_exec),
+        patch("custom_components.xm_nvr.hub.TalkSession.open", AsyncMock(return_value=talk)),
+        patch(f"{BASE}.stt.async_get_speech_to_text_entity", return_value=engine) as get_engine,
     ):
-        assert await listen(hass, stt_entity_id="stt.x") == {"text": "acenda a luz"}
-        assert b"".join(heard) == PCM
-        url = next(arg for arg in run.await_args.args if arg.startswith("rtsp://"))
-        assert "&channel=1&" in url
-        # As mensagens do ffmpeg trazem o endereço com a senha.
-        assert run.await_args.kwargs["stderr"] == asyncio.subprocess.DEVNULL
+        # Sem sinal, a fala começa a valer assim que o microfone abre.
+        assert await listen(hass, stt_entity_id="stt.x", chime=False) == {"text": "acenda a luz"}
+        assert order == ["microfone"] and SPEECH in b"".join(heard)
+        process.kill.assert_called_once()
 
+        # O sinal toca com o microfone já aberto e não entra na gravação.
+        order.clear()
+        heard.clear()
+        source[:] = [(SPEECH, 300), (SILENCE, 500)]
+        await listen(hass, stt_entity_id="stt.x")
+        assert order == ["microfone", "sinal"]
+        assert SPEECH in b"".join(heard) and CHIME not in b"".join(heard)
+
+        source[:] = [(SILENCE, 600)]
+        assert await listen(hass, stt_entity_id="stt.x", chime=False) == {"text": ""}
+
+        source[:] = [(SPEECH, 100), (SILENCE, 500)]
         path = tmp_path / "a.wav"
         with pytest.raises(HomeAssistantError) as error:
-            await listen(hass, filename=str(path))
+            await listen(hass, filename=str(path), chime=False)
         assert "not allowed to write" in str(error.value)
         hass.config.allowlist_external_dirs = {str(tmp_path)}
-        assert await listen(hass, filename=str(path)) == {"text": None}
+        assert await listen(hass, filename=str(path), chime=False) == {"text": None}
         with wave.open(str(path)) as file:
-            assert (file.getframerate(), file.getnframes()) == (16000, 16000)
+            assert file.getframerate() == 16000 and file.getnframes() > 16000
 
         get_engine.return_value = None
         with pytest.raises(HomeAssistantError) as error:
-            await listen(hass, stt_entity_id="stt.x")
+            await listen(hass, stt_entity_id="stt.x", chime=False)
         assert "could not transcribe" in str(error.value)
-        process.communicate.return_value = (b"", None)
+        source[:] = []
         with pytest.raises(HomeAssistantError) as error:
-            await listen(hass, stt_entity_id="stt.x")
+            await listen(hass, stt_entity_id="stt.x", chime=False)
         assert "sent no audio" in str(error.value)

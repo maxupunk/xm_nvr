@@ -1,0 +1,111 @@
+blueprint:
+  name: Comando de voz pela câmera
+  description: >-
+    Quando alguém conhecido olha para a câmera por 2 segundos, ela toca um sinal, ouve, e obedece se
+    a frase começar pelo nome escolhido. Precisa do HA Vision com **Detectar olhar** ligado na câmera.
+  domain: automation
+  homeassistant:
+    min_version: "2024.10.0"
+  input:
+    camera:
+      name: Câmera no HA Vision
+      description: "Identificador da câmera. Exemplo: laboratorio."
+      selector:
+        text:
+    alto_falante:
+      name: Câmera que ouve e responde
+      selector:
+        entity:
+          filter:
+            - integration: xm_nvr
+              domain: media_player
+    transcricao:
+      name: Transcrição da fala
+      selector:
+        entity:
+          filter:
+            - domain: stt
+    voz:
+      name: Voz da resposta
+      selector:
+        entity:
+          filter:
+            - domain: tts
+    nomes:
+      name: Nome para chamar
+      description: Inclua as variações que a transcrição costuma escrever.
+      default: [Jarvis, Javis, Javes, Jarves, Jarvez, Djarvis, Jarbas]
+      selector:
+        text:
+          multiple: true
+    agente:
+      name: Quem executa o comando
+      default: conversation.home_assistant
+      selector:
+        conversation_agent:
+    permitidos:
+      name: Assuntos permitidos
+      description: O comando precisa conter uma destas palavras.
+      default: [luz, luzes, lâmpada, lâmpadas, iluminação, que horas, que dia, qual, quais, quanto, quantos, quantas]
+      selector:
+        text:
+          multiple: true
+    bloqueados:
+      name: Assuntos bloqueados
+      description: Têm prioridade sobre os permitidos. Vale o começo da palavra.
+      default: [port, fechadura, cadeado, tranc, destranc, alarme]
+      selector:
+        text:
+          multiple: true
+
+mode: single
+max_exceeded: silent
+
+triggers:
+  - trigger: event
+    event_type: ha_vision_attention
+    event_data:
+      camera: !input camera
+
+actions:
+  - variables:
+      alto_falante: !input alto_falante
+      nomes: !input nomes
+      permitidos: !input permitidos
+      bloqueados: !input bloqueados
+  - action: xm_nvr.listen
+    target:
+      entity_id: !input alto_falante
+    data:
+      duration: 10
+      stt_entity_id: !input transcricao
+    response_variable: escuta
+  - variables:
+      comando: >-
+        {{ (escuta[alto_falante].text or '')
+           | regex_findall('(?i)\\b(?:' ~ nomes | join('|') ~ ')\\b[\\s,.!?:;-]*(.*)')
+           | first | default('', true) | trim }}
+  - condition: "{{ comando != '' }}"
+  - if:
+      - >-
+        {{ comando is search('(?i)\\b(?:' ~ permitidos | join('|') ~ ')\\b')
+           and comando is not search('(?i)\\b(?:' ~ bloqueados | join('|') ~ ')') }}
+    then:
+      - action: conversation.process
+        data:
+          agent_id: !input agente
+          text: "{{ comando }}"
+        response_variable: conversa
+      - action: tts.speak
+        target:
+          entity_id: !input voz
+        data:
+          media_player_entity_id: !input alto_falante
+          message: "{{ conversa.response.speech.plain.speech | default('Pronto.', true) }}"
+    else:
+      - action: tts.speak
+        target:
+          entity_id: !input voz
+        data:
+          media_player_entity_id: !input alto_falante
+          message: Esse comando não está liberado por voz.

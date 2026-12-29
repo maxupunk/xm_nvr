@@ -107,11 +107,11 @@
   "services": {
     "listen": {
       "name": "Ouvir a câmera",
-      "description": "Ouve o microfone da câmera por alguns segundos e devolve o que foi dito.",
+      "description": "Ouve o microfone da câmera e devolve o que foi dito.",
       "fields": {
         "duration": {
           "name": "Duração",
-          "description": "Por quanto tempo ouvir."
+          "description": "Tempo máximo. A escuta termina quando a pessoa para de falar."
         },
         "stt_entity_id": {
           "name": "Transcrição",
@@ -124,6 +124,10 @@
         "filename": {
           "name": "Arquivo",
           "description": "Opcional. Também guarda a gravação neste arquivo WAV."
+        },
+        "chime": {
+          "name": "Sinal sonoro",
+          "description": "Toca um som curto quando a câmera começa a ouvir."
         }
       }
     }

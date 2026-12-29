@@ -15,6 +15,10 @@ listen:
       selector:
         entity:
           domain: stt
+    chime:
+      default: true
+      selector:
+        boolean:
     language:
       default: pt-BR
       selector:

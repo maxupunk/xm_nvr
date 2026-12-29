@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from contextlib import aclosing
 import logging
+from pathlib import Path
 from typing import Any
 
 from homeassistant.components import media_source
@@ -29,13 +30,15 @@ from .const import DOMAIN
 from .dvrip import ALL_CHANNELS, DvripError, DvripPermissionError
 from .entity import XmNvrChannelEntity, XmNvrEntity
 from .hub import XmNvrConfigEntry
-from .microphone import record, save_wav, transcribe
+from .microphone import microphone, record_speech, save_wav, transcribe
 
 _LOGGER = logging.getLogger(__name__)
 
+LISTENING_SOUND = str(Path(__file__).parent / "sounds" / "listening.wav")
 LISTEN_SCHEMA = {
     vol.Optional("duration", default=8): vol.All(vol.Coerce(float), vol.Range(1, 30)),
     vol.Optional("stt_entity_id"): cv.entity_domain("stt"),
+    vol.Optional("chime", default=True): cv.boolean,
     vol.Optional("language", default="pt-BR"): cv.string,
     vol.Optional("filename"): cv.string,
 }
@@ -104,7 +107,10 @@ class Speaker(MediaPlayerEntity, RestoreEntity):
         if media_source.is_media_source_id(media_id):
             item = await media_source.async_resolve_media(self.hass, media_id, self.entity_id)
             media_id = item.url
-        url = async_process_play_media_url(self.hass, media_id)
+        await self._start(async_process_play_media_url(self.hass, media_id))
+
+    async def _start(self, url: str) -> None:
+        """Inicia a reprodução de um endereço ou arquivo local."""
         await self.async_media_stop()
         started = self.hass.loop.create_future()
         self._playback = self._entry.async_create_background_task(
@@ -116,20 +122,48 @@ class Speaker(MediaPlayerEntity, RestoreEntity):
         self,
         duration: float,
         language: str,
+        chime: bool,
         stt_entity_id: str | None = None,
         filename: str | None = None,
     ) -> ServiceResponse:
-        """Ouve o microfone da câmera e devolve o que foi dito."""
+        """Ouve a câmera até a pessoa parar de falar e devolve o que foi dito."""
         if self._talk_channel == ALL_CHANNELS:
             raise HomeAssistantError(translation_domain=DOMAIN, translation_key="listen_one_camera")
         if filename and not self.hass.config.is_allowed_path(filename):
             raise HomeAssistantError(translation_domain=DOMAIN, translation_key="path_not_allowed")
-        pcm = await record(self.hass, self._entry.data, self._talk_channel + 1, duration)
+        pcm = await self._record(duration, chime)
         if filename:
             await self.hass.async_add_executor_job(save_wav, filename, pcm)
         if stt_entity_id is None:
             return {"text": None}
-        return {"text": await transcribe(self.hass, stt_entity_id, language, pcm)}
+        text = await transcribe(self.hass, stt_entity_id, language, pcm) if pcm else ""
+        return {"text": text}
+
+    async def _record(self, duration: float, chime: bool) -> bytes:
+        """Abre o microfone, avisa que está ouvindo e grava a fala."""
+        ready = asyncio.Event()
+
+        async def announce() -> None:
+            try:
+                if chime:
+                    await self._start(LISTENING_SOUND)
+                    if (playback := self._playback) is not None:
+                        await asyncio.wait([playback])
+            except HomeAssistantError as err:
+                _LOGGER.warning("Sinal sonoro não tocou em %s: %s", self.entity_id, err)
+            finally:
+                ready.set()
+
+        audio = microphone(self.hass, self._entry.data, self._talk_channel + 1)
+        async with aclosing(audio):
+            # O sinal só toca com o microfone já aberto: quem ouve pode falar em seguida.
+            await anext(audio)
+            announcement = asyncio.create_task(announce())
+            try:
+                return await record_speech(audio, duration, ready)
+            finally:
+                announcement.cancel()
+                await asyncio.wait([announcement])
 
     async def async_media_stop(self) -> None:
         """Interrompe a reprodução."""

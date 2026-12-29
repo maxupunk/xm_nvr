@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncGenerator, AsyncIterator, Mapping
 from contextlib import suppress
 from typing import Any
 import wave
 
 from homeassistant.components import stt
+from homeassistant.components.assist_pipeline.audio_enhancer import MicroVadSpeexEnhancer
+from homeassistant.components.assist_pipeline.vad import VoiceCommandSegmenter
 from homeassistant.components.ffmpeg import get_ffmpeg_manager
 from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_USERNAME
 from homeassistant.core import HomeAssistant
@@ -18,13 +20,16 @@ from .const import DOMAIN
 
 RTSP_PORT = 554
 SAMPLE_RATE = 16000
+CHUNK_S = 0.01  # tamanho exigido pelo detector de voz
+CHUNK_BYTES = int(SAMPLE_RATE * CHUNK_S) * 2
+SILENCE_S = 1.0  # pausa que encerra a frase
 CONNECT_TIMEOUT_S = 15
 
 
-async def record(
-    hass: HomeAssistant, data: Mapping[str, Any], channel: int, duration: float
-) -> bytes:
-    """Grava ``duration`` segundos em PCM de 16 bits, mono, 16 kHz (``channel`` começa em 1)."""
+async def microphone(
+    hass: HomeAssistant, data: Mapping[str, Any], channel: int
+) -> AsyncGenerator[bytes]:
+    """Entrega blocos de 10 ms em PCM de 16 bits, mono, 16 kHz (``channel`` começa em 1)."""
     url = (
         f"rtsp://{data[CONF_HOST]}:{RTSP_PORT}/user={data[CONF_USERNAME]}"
         f"&password={data[CONF_PASSWORD]}&channel={channel}&stream=1.sdp?real_stream"
@@ -32,25 +37,61 @@ async def record(
     process = await asyncio.create_subprocess_exec(
         get_ffmpeg_manager(hass).binary,
         *("-hide_banner", "-loglevel", "error", "-nostdin", "-rtsp_transport", "tcp"),
-        *("-allowed_media_types", "audio", "-i", url, "-t", str(duration), "-vn"),
-        *("-ac", "1", "-ar", str(SAMPLE_RATE), "-f", "s16le", "-"),
+        *("-fflags", "nobuffer", "-allowed_media_types", "audio", "-i", url, "-vn"),
+        *("-ac", "1", "-ar", str(SAMPLE_RATE), "-flush_packets", "1", "-f", "s16le", "-"),
         stdin=asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.PIPE,
         # Não registrar: as mensagens do ffmpeg incluem o endereço com a senha.
         stderr=asyncio.subprocess.DEVNULL,
     )
-    pcm = b""
+    assert process.stdout is not None
     try:
-        with suppress(TimeoutError):
-            async with asyncio.timeout(duration + CONNECT_TIMEOUT_S):
-                pcm, _ = await process.communicate()
+        while True:
+            async with asyncio.timeout(CONNECT_TIMEOUT_S):
+                yield await process.stdout.readexactly(CHUNK_BYTES)
+    except (TimeoutError, asyncio.IncompleteReadError) as err:
+        raise HomeAssistantError(
+            translation_domain=DOMAIN, translation_key="no_microphone"
+        ) from err
     finally:
         with suppress(ProcessLookupError):
             process.kill()
         await process.wait()
-    if not pcm:
-        raise HomeAssistantError(translation_domain=DOMAIN, translation_key="no_microphone")
-    return pcm
+
+
+class SpeechDetector:
+    """Decide, bloco a bloco, quando a pessoa terminou de falar."""
+
+    def __init__(self) -> None:
+        self._vad = MicroVadSpeexEnhancer(0, 0, True)
+        self._segmenter = VoiceCommandSegmenter(silence_seconds=SILENCE_S, timeout_seconds=60)
+        self.heard = False
+
+    def ended(self, chunk: bytes) -> bool:
+        """Processa um bloco; verdadeiro quando a frase acabou."""
+        probability = self._vad.enhance_chunk(chunk, 0).speech_probability
+        finished = not self._segmenter.process(CHUNK_S, probability)
+        self.heard = self.heard or self._segmenter.in_command
+        return finished
+
+
+async def record_speech(
+    audio: AsyncIterator[bytes], duration: float, ready: asyncio.Event
+) -> bytes:
+    """Grava até a pessoa parar de falar ou completar ``duration`` segundos.
+
+    O áudio que chega antes de ``ready`` é descartado: é o sinal sonoro da própria câmera.
+    Devolve vazio se ninguém falar.
+    """
+    detector = SpeechDetector()
+    recorded = bytearray()
+    async for chunk in audio:
+        if not ready.is_set():
+            continue
+        recorded += chunk
+        if detector.ended(chunk) or len(recorded) >= duration * SAMPLE_RATE * 2:
+            break
+    return bytes(recorded) if detector.heard else b""
 
 
 async def transcribe(hass: HomeAssistant, engine_id: str, language: str, pcm: bytes) -> str:
