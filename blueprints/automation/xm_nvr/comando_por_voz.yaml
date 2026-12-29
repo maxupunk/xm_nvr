@@ -34,7 +34,7 @@ blueprint:
     nomes:
       name: Nome para chamar
       description: Inclua as variações que a transcrição costuma escrever.
-      default: [Jarvis, Javis, Javes, Jarves, Jarvez, Djarvis, Jarbas]
+      default: [Jarvis, Javis, Javes, Java, Jarves, Jarvez, Djarvis, Jarbas]
       selector:
         text:
           multiple: true
@@ -92,11 +92,24 @@ actions:
            | regex_findall('(?i)\\b(?:' ~ nomes | join('|') ~ ')\\b[\\s,.!?:;-]*(.*)')
            | first | default('', true) | trim }}
   - condition: "{{ comando != '' }}"
-  - if:
-      - >-
-        {{ comando is search('(?i)\\b(?:' ~ permitidos | join('|') ~ ')\\b')
-           and comando is not search('(?i)\\b(?:' ~ bloqueados | join('|') ~ ')') }}
-    then:
+  - choose:
+      - conditions: "{{ comando is search('(?i)\\\\b(?:' ~ bloqueados | join('|') ~ ')') }}"
+        sequence:
+          - action: tts.speak
+            target:
+              entity_id: !input voz
+            data:
+              media_player_entity_id: !input alto_falante
+              message: Esse comando não está liberado por voz.
+      - conditions: "{{ comando is not search('(?i)\\\\b(?:' ~ permitidos | join('|') ~ ')\\\\b') }}"
+        sequence:
+          - action: tts.speak
+            target:
+              entity_id: !input voz
+            data:
+              media_player_entity_id: !input alto_falante
+              message: "Não entendi. Ouvi: {{ comando }}"
+    default:
       - action: conversation.process
         data:
           agent_id: !input agente
@@ -109,10 +122,3 @@ actions:
         data:
           media_player_entity_id: !input alto_falante
           message: "{{ conversa.response.speech.plain.speech | default('Pronto.', true) }}"
-    else:
-      - action: tts.speak
-        target:
-          entity_id: !input voz
-        data:
-          media_player_entity_id: !input alto_falante
-          message: Esse comando não está liberado por voz.

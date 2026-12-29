@@ -62,6 +62,20 @@ async def test_recording_limits() -> None:
     assert len(pcm) == 200 * mic.CHUNK_BYTES
 
 
+async def test_speech_during_the_chime_is_kept() -> None:
+    ready = asyncio.Event()
+
+    async def audio() -> AsyncIterator[bytes]:
+        async for chunk in chunks((CHIME, 30), (SPEECH, 50)):
+            yield chunk
+        ready.set()
+        async for chunk in chunks((SPEECH, 100), (SILENCE, 1000)):
+            yield chunk
+
+    pcm = await mic.record_speech(audio(), 20, ready)
+    assert pcm.count(SPEECH) == 150
+
+
 async def listen(hass: HomeAssistant, **data: object) -> dict:
     entity_id = er.async_get(hass).async_get_entity_id(
         "media_player", DOMAIN, f"{INFO.serial}_ch1_speaker"
@@ -131,13 +145,13 @@ async def test_listen(
         assert order == ["microfone"] and SPEECH in b"".join(heard)
         process.kill.assert_called_once()
 
-        # O sinal toca com o microfone já aberto e não entra na gravação.
+        # O sinal toca com o microfone já aberto.
         order.clear()
         heard.clear()
         source[:] = [(SPEECH, 300), (SILENCE, 500)]
         await listen(hass, stt_entity_id="stt.x")
         assert order == ["microfone", "sinal"]
-        assert SPEECH in b"".join(heard) and CHIME not in b"".join(heard)
+        assert SPEECH in b"".join(heard)
 
         source[:] = [(SILENCE, 600)]
         assert await listen(hass, stt_entity_id="stt.x", chime=False) == {"text": ""}

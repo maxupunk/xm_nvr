@@ -81,16 +81,18 @@ async def record_speech(
 ) -> bytes:
     """Grava até a pessoa parar de falar ou completar ``duration`` segundos.
 
-    O áudio que chega antes de ``ready`` é descartado: é o sinal sonoro da própria câmera.
+    O tempo só conta depois de ``ready``, mas o áudio anterior é mantido: há quem comece a falar
+    junto com o sinal sonoro, e descartá-lo cortaria o início da frase. O detector ignora o sinal.
     Devolve vazio se ninguém falar.
     """
     detector = SpeechDetector()
     recorded = bytearray()
+    remaining = duration * SAMPLE_RATE * 2
     async for chunk in audio:
-        if not ready.is_set():
-            continue
         recorded += chunk
-        if detector.ended(chunk) or len(recorded) >= duration * SAMPLE_RATE * 2:
+        if ready.is_set():
+            remaining -= len(chunk)
+        if detector.ended(chunk) or remaining <= 0:
             break
     return bytes(recorded) if detector.heard else b""
 

@@ -25,7 +25,7 @@ REFUSED = "Esse comando não está liberado por voz."
         ("Jarvis, abra o portão.", None, REFUSED),
         ("Jarvis, acenda a luz e abra o portão.", None, REFUSED),
         ("Jarvis, destranque a fechadura e apague a luz", None, REFUSED),
-        ("Jarvis, toque uma música.", None, REFUSED),
+        ("Java, toque uma música.", None, "Não entendi. Ouvi: toque uma música."),
     ],
 )
 async def test_command(
