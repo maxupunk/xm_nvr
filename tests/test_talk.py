@@ -24,7 +24,7 @@ from custom_components.xm_nvr.dvrip import (
     DvripPermissionError,
     TalkSession,
 )
-from custom_components.xm_nvr.dvrip.talk import PADDING_FRAMES, SILENCE
+from custom_components.xm_nvr.dvrip.talk import LEADING_FRAMES, SILENCE, TRAILING_FRAMES
 
 from .conftest import INFO
 from .test_dvrip import FakeNvr
@@ -52,8 +52,8 @@ async def test_talk_protocol(channel: int, byte: int) -> None:
     assert {c for c, _ in nvr.media} == {byte}
     assert all(p[:8] == bytes.fromhex("000001fa0e024001") for _, p in nvr.media)
     audio = b"".join(p[8:] for _, p in nvr.media)
-    padding = SILENCE * PADDING_FRAMES
-    assert audio == padding + b"a" * 500 + b"b" * 200 + b"\xd5" * (3 * FRAME_BYTES - 700) + padding
+    speech = b"a" * 500 + b"b" * 200 + b"\xd5" * (3 * FRAME_BYTES - 700)
+    assert audio == SILENCE * LEADING_FRAMES + speech + SILENCE * TRAILING_FRAMES
 
 
 @pytest.mark.usefixtures("socket_enabled")

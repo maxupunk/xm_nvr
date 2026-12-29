@@ -20,7 +20,8 @@ SAMPLE_RATE = 8000
 FRAME_BYTES = 320  # 40 ms de G.711 A-law, 1 byte por amostra
 FRAME_S = FRAME_BYTES / SAMPLE_RATE
 SILENCE = b"\xd5" * FRAME_BYTES
-PADDING_FRAMES = 8  # o alto-falante demora a abrir e corta o fim sem esta folga
+LEADING_FRAMES = 8  # o alto-falante demora a abrir
+TRAILING_FRAMES = 25  # a câmera toca com atraso; fechar antes disso corta o fim da fala
 LEAD_S = 0.2  # áudio adiantado para absorver oscilações da rede
 
 _AUDIO_HEADER = struct.Struct("<4sBBH")
@@ -109,7 +110,7 @@ class TalkSession:
 
 async def _padded_frames(chunks: AsyncIterator[bytes]) -> AsyncIterator[bytes]:
     """Fatia o áudio em quadros completos, com silêncio no início e no fim."""
-    for _ in range(PADDING_FRAMES):
+    for _ in range(LEADING_FRAMES):
         yield SILENCE
     pending = b""
     async for chunk in chunks:
@@ -119,5 +120,5 @@ async def _padded_frames(chunks: AsyncIterator[bytes]) -> AsyncIterator[bytes]:
             pending = pending[FRAME_BYTES:]
     if pending:
         yield pending.ljust(FRAME_BYTES, b"\xd5")
-    for _ in range(PADDING_FRAMES):
+    for _ in range(TRAILING_FRAMES):
         yield SILENCE

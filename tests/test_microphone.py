@@ -22,15 +22,17 @@ from .conftest import INFO
 from .test_integration import setup
 
 BASE = "custom_components.xm_nvr.microphone"
-SILENCE, SPEECH, CHIME = (bytes([n, 0]) * (mic.CHUNK_BYTES // 2) for n in (0, 1, 2))
+SILENCE, SPEECH, CHIME, DISTANT = (
+    bytes(sample) * (mic.CHUNK_BYTES // 2) for sample in ((0, 0), (0, 8), (0, 9), (90, 0))
+)
 
 
 @pytest.fixture(autouse=True)
 def fake_vad():
-    """Considera fala apenas os blocos ``SPEECH``."""
+    """Considera fala tudo o que não é silêncio."""
     enhancer = MagicMock()
     enhancer.enhance_chunk.side_effect = lambda chunk, _ts: MagicMock(
-        speech_probability=float(chunk == SPEECH)
+        speech_probability=float(chunk != SILENCE)
     )
     with patch(f"{BASE}.MicroVadSpeexEnhancer", return_value=enhancer):
         yield
@@ -60,6 +62,16 @@ async def test_short_pauses_do_not_add_up() -> None:
     words = [(SPEECH, 40), (SILENCE, 60)] * 6
     pcm = await mic.record_speech(chunks(*words, (SILENCE, 1000)), 20, ready)
     assert pcm.count(SPEECH) == 240
+
+
+async def test_chime_echo_and_distant_voices_are_not_speech() -> None:
+    ready = asyncio.Event()
+    ready.set()
+    # O sinal chega atrasado; a pessoa só fala 2 s depois, e há conversa distante no fim.
+    audio = chunks((CHIME, 45), (SILENCE, 200), (SPEECH, 100), (DISTANT, 1000))
+    pcm = await mic.record_speech(audio, 20, ready, mic.ECHO_S)
+    assert pcm.count(SPEECH) == 100
+    assert len(pcm) / mic.CHUNK_BYTES == pytest.approx(495, abs=5)
 
 
 async def test_recording_limits() -> None:
@@ -160,6 +172,18 @@ async def test_listen(
         await listen(hass, stt_entity_id="stt.x")
         assert order == ["microfone", "sinal"]
         assert SPEECH in b"".join(heard)
+
+        # Uma resposta em andamento termina antes de o microfone abrir.
+        order.clear()
+        source[:] = [(SPEECH, 300), (SILENCE, 500)]
+        speaker = next(
+            entity
+            for entity in hass.data["entity_components"]["media_player"].entities
+            if entity.unique_id == f"{INFO.serial}_ch1_speaker"
+        )
+        await speaker._start("resposta.mp3")
+        await listen(hass, stt_entity_id="stt.x")
+        assert order == ["sinal", "microfone", "sinal"]
 
         source[:] = [(SILENCE, 600)]
         assert await listen(hass, stt_entity_id="stt.x", chime=False) == {"text": ""}

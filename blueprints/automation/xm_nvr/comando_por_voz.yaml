@@ -38,6 +38,13 @@ blueprint:
       selector:
         text:
           multiple: true
+    nomes_no_inicio:
+      name: Variações do nome no começo da frase
+      description: Palavras comuns que a transcrição troca pelo nome. Só valem como primeira palavra.
+      default: [Já, Jab, Jabs, Jav]
+      selector:
+        text:
+          multiple: true
     agente:
       name: Quem executa o comando
       default: conversation.home_assistant
@@ -77,6 +84,7 @@ actions:
   - variables:
       alto_falante: !input alto_falante
       nomes: !input nomes
+      nomes_no_inicio: !input nomes_no_inicio
       permitidos: !input permitidos
       bloqueados: !input bloqueados
   - action: xm_nvr.listen
@@ -88,8 +96,10 @@ actions:
     response_variable: escuta
   - variables:
       comando: >-
-        {{ (escuta[alto_falante].text or '')
-           | regex_findall('(?i)\\b(?:' ~ nomes | join('|') ~ ')\\b[\\s,.!?:;-]*(.*)')
+        {% set texto = escuta[alto_falante].text or '' %}
+        {% set resto = ')\\b[\\s,.!?:;-]*(.*)' %}
+        {{ (texto | regex_findall('(?i)\\b(?:' ~ nomes | join('|') ~ resto)
+            + texto | regex_findall('(?i)^\\W*(?:' ~ nomes_no_inicio | join('|') ~ resto))
            | first | default('', true) | trim }}
   - condition: "{{ comando != '' }}"
   - choose:

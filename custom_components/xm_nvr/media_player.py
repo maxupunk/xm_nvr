@@ -30,7 +30,7 @@ from .const import DOMAIN
 from .dvrip import ALL_CHANNELS, DvripError, DvripPermissionError
 from .entity import XmNvrChannelEntity, XmNvrEntity
 from .hub import XmNvrConfigEntry
-from .microphone import microphone, record_speech, save_wav, transcribe
+from .microphone import ECHO_S, microphone, record_speech, save_wav, transcribe
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -141,6 +141,8 @@ class Speaker(MediaPlayerEntity, RestoreEntity):
 
     async def _record(self, duration: float, chime: bool) -> bytes:
         """Abre o microfone, avisa que está ouvindo e grava a fala."""
+        if (playback := self._playback) is not None:
+            await asyncio.wait([playback])  # não corta uma resposta no meio
         ready = asyncio.Event()
 
         async def announce() -> None:
@@ -160,7 +162,7 @@ class Speaker(MediaPlayerEntity, RestoreEntity):
             await anext(audio)
             announcement = asyncio.create_task(announce())
             try:
-                return await record_speech(audio, duration, ready)
+                return await record_speech(audio, duration, ready, ECHO_S if chime else 0.0)
             finally:
                 announcement.cancel()
                 await asyncio.wait([announcement])
