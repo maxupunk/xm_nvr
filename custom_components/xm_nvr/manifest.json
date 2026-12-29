@@ -4,6 +4,9 @@
   "codeowners": [
     "@maxupunk"
   ],
+  "after_dependencies": [
+    "stt"
+  ],
   "config_flow": true,
   "dependencies": [
     "ffmpeg",
@@ -14,5 +17,5 @@
   "iot_class": "local_push",
   "issue_tracker": "https://github.com/maxupunk/xm_nvr/issues",
   "requirements": [],
-  "version": "0.3.0"
+  "version": "0.4.0"
 }

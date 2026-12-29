@@ -1,0 +1,24 @@
+listen:
+  target:
+    entity:
+      integration: xm_nvr
+      domain: media_player
+  fields:
+    duration:
+      default: 8
+      selector:
+        number:
+          min: 1
+          max: 30
+          unit_of_measurement: s
+    stt_entity_id:
+      selector:
+        entity:
+          domain: stt
+    language:
+      default: pt-BR
+      selector:
+        text:
+    filename:
+      selector:
+        text:

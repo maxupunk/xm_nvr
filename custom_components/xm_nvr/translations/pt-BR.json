@@ -90,6 +90,42 @@
     },
     "volume_failed": {
       "message": "A câmera não aceitou o volume: {error}"
+    },
+    "no_microphone": {
+      "message": "A câmera não enviou áudio. Confira se o microfone dela está ligado."
+    },
+    "stt_unavailable": {
+      "message": "O serviço de fala não conseguiu transcrever o áudio."
+    },
+    "listen_one_camera": {
+      "message": "Escolha uma única câmera para ouvir."
+    },
+    "path_not_allowed": {
+      "message": "O Home Assistant não tem permissão para gravar neste arquivo."
+    }
+  },
+  "services": {
+    "listen": {
+      "name": "Ouvir a câmera",
+      "description": "Ouve o microfone da câmera por alguns segundos e devolve o que foi dito.",
+      "fields": {
+        "duration": {
+          "name": "Duração",
+          "description": "Por quanto tempo ouvir."
+        },
+        "stt_entity_id": {
+          "name": "Transcrição",
+          "description": "Serviço que transforma a fala em texto."
+        },
+        "language": {
+          "name": "Idioma",
+          "description": "Idioma falado."
+        },
+        "filename": {
+          "name": "Arquivo",
+          "description": "Opcional. Também guarda a gravação neste arquivo WAV."
+        }
+      }
     }
   }
 }

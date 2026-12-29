@@ -90,6 +90,42 @@
     },
     "volume_failed": {
       "message": "The camera did not accept the volume: {error}"
+    },
+    "no_microphone": {
+      "message": "The camera sent no audio. Check that its microphone is enabled."
+    },
+    "stt_unavailable": {
+      "message": "The speech-to-text service could not transcribe the audio."
+    },
+    "listen_one_camera": {
+      "message": "Choose a single camera to listen to."
+    },
+    "path_not_allowed": {
+      "message": "Home Assistant is not allowed to write to this file."
+    }
+  },
+  "services": {
+    "listen": {
+      "name": "Listen to the camera",
+      "description": "Listens to the camera microphone for a few seconds and returns what was said.",
+      "fields": {
+        "duration": {
+          "name": "Duration",
+          "description": "How long to listen."
+        },
+        "stt_entity_id": {
+          "name": "Speech-to-text",
+          "description": "Service that transcribes the audio."
+        },
+        "language": {
+          "name": "Language",
+          "description": "Spoken language."
+        },
+        "filename": {
+          "name": "File",
+          "description": "Optional. Also saves the recording to this WAV file."
+        }
+      }
     }
   }
 }

@@ -58,6 +58,26 @@ data:
 - **Volume da câmera** ajusta o alto-falante na própria câmera. Só aparece se o NVR informar esse valor.
 - Só aparecem as câmeras que informam ao NVR suportar voz.
 
+## Ouvir pelas câmeras
+
+A ação **Ouvir a câmera** (`xm_nvr.listen`) ouve o microfone por alguns segundos e devolve o que foi
+dito, usando o serviço de fala (STT) que você escolher, local ou na nuvem.
+
+```yaml
+action: xm_nvr.listen
+target:
+  entity_id: media_player.nvr_recepcao_speaker
+data:
+  duration: 8
+  stt_entity_id: stt.faster_whisper
+response_variable: escuta
+```
+
+- O texto fica em `escuta['media_player.nvr_recepcao_speaker'].text`.
+- Só ouve quando a ação é chamada, e nada é guardado, a menos que você informe `filename`.
+- O microfone precisa estar ligado na câmera, e o usuário do NVR, ter visualização ao vivo.
+- Espere a câmera terminar de falar: o microfone também capta o alto-falante dela.
+
 ## Luz por presença
 
 O blueprint **Luz por presença** (`blueprints/automation/xm_nvr/luz_por_presenca.yaml`) apaga a luz

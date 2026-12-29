@@ -1,4 +1,7 @@
 {
+  "services": {
+    "listen": { "service": "mdi:microphone" }
+  },
   "entity": {
     "binary_sensor": {
       "person": { "default": "mdi:account-outline", "state": { "on": "mdi:account-alert" } },

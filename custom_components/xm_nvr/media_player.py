@@ -17,18 +17,28 @@ from homeassistant.components.media_player import (
     MediaType,
     async_process_play_media_url,
 )
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, ServiceResponse, SupportsResponse
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import config_validation as cv, entity_platform
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
+import voluptuous as vol
 
 from .audio import alaw_chunks
 from .const import DOMAIN
 from .dvrip import ALL_CHANNELS, DvripError, DvripPermissionError
 from .entity import XmNvrChannelEntity, XmNvrEntity
 from .hub import XmNvrConfigEntry
+from .microphone import record, save_wav, transcribe
 
 _LOGGER = logging.getLogger(__name__)
+
+LISTEN_SCHEMA = {
+    vol.Optional("duration", default=8): vol.All(vol.Coerce(float), vol.Range(1, 30)),
+    vol.Optional("stt_entity_id"): cv.entity_domain("stt"),
+    vol.Optional("language", default="pt-BR"): cv.string,
+    vol.Optional("filename"): cv.string,
+}
 
 
 async def async_setup_entry(
@@ -42,6 +52,9 @@ async def async_setup_entry(
     if len(channels) > 1:
         speakers.append(AllSpeakers(entry, "all_speakers"))
     async_add_entities(speakers)
+    entity_platform.async_get_current_platform().async_register_entity_service(
+        "listen", LISTEN_SCHEMA, "async_listen", supports_response=SupportsResponse.ONLY
+    )
 
 
 class Speaker(MediaPlayerEntity, RestoreEntity):
@@ -98,6 +111,25 @@ class Speaker(MediaPlayerEntity, RestoreEntity):
             self.hass, self._play(url, started), f"{DOMAIN}_{self.entity_id}_playback"
         )
         await started
+
+    async def async_listen(
+        self,
+        duration: float,
+        language: str,
+        stt_entity_id: str | None = None,
+        filename: str | None = None,
+    ) -> ServiceResponse:
+        """Ouve o microfone da câmera e devolve o que foi dito."""
+        if self._talk_channel == ALL_CHANNELS:
+            raise HomeAssistantError(translation_domain=DOMAIN, translation_key="listen_one_camera")
+        if filename and not self.hass.config.is_allowed_path(filename):
+            raise HomeAssistantError(translation_domain=DOMAIN, translation_key="path_not_allowed")
+        pcm = await record(self.hass, self._entry.data, self._talk_channel + 1, duration)
+        if filename:
+            await self.hass.async_add_executor_job(save_wav, filename, pcm)
+        if stt_entity_id is None:
+            return {"text": None}
+        return {"text": await transcribe(self.hass, stt_entity_id, language, pcm)}
 
     async def async_media_stop(self) -> None:
         """Interrompe a reprodução."""
