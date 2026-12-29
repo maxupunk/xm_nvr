@@ -1,0 +1,87 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to the NVR",
+        "description": "Xiongmai/XMEye recorder on the local network.",
+        "data": {
+          "host": "Host",
+          "port": "DVRIP port",
+          "username": "Username",
+          "password": "Password"
+        },
+        "data_description": {
+          "username": "Prefer an NVR user created only for Home Assistant."
+        }
+      },
+      "reconfigure": {
+        "title": "Change connection",
+        "data": {
+          "host": "Host",
+          "port": "DVRIP port",
+          "username": "Username",
+          "password": "Password"
+        },
+        "data_description": {
+          "username": "Prefer an NVR user created only for Home Assistant."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Sign in again",
+        "description": "The NVR rejected the saved credentials.",
+        "data": {
+          "username": "Username",
+          "password": "Password"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "The NVR rejected the username or password.",
+      "cannot_connect": "Could not connect. Check the host and port."
+    },
+    "abort": {
+      "already_configured": "This NVR is already configured.",
+      "wrong_device": "This is a different NVR from the configured one.",
+      "reauth_successful": "Credentials updated.",
+      "reconfigure_successful": "Connection updated."
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "connection": {
+        "name": "Connection"
+      },
+      "motion": {
+        "name": "Motion"
+      },
+      "person": {
+        "name": "Person"
+      },
+      "face": {
+        "name": "Face"
+      },
+      "vehicle": {
+        "name": "Vehicle"
+      }
+    },
+    "media_player": {
+      "speaker": {
+        "name": "Speaker"
+      },
+      "all_speakers": {
+        "name": "All speakers"
+      }
+    }
+  },
+  "exceptions": {
+    "invalid_media": {
+      "message": "The audio could not be read."
+    },
+    "talk_failed": {
+      "message": "The camera did not accept the audio: {error}"
+    },
+    "talk_no_permission": {
+      "message": "The NVR user is not allowed to talk through the cameras. Grant it the talk (intercom) permission on the NVR."
+    }
+  }
+}

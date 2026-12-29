@@ -1,0 +1,88 @@
+blueprint:
+  name: XM NVR - Identificar quem apareceu
+  description: >-
+    Quando o NVR detecta uma pessoa ou rosto, pede ao HA Vision para identificar quem é e executa
+    ações diferentes para pessoa conhecida, desconhecida ou sem rosto visível. Funciona mesmo com
+    a detecção contínua da câmera desligada no HA Vision. As ações podem usar as variáveis
+    `pessoa` e `confianca` (0 a 100).
+  domain: automation
+  homeassistant:
+    min_version: "2024.10.0"
+  input:
+    detector:
+      name: Detecção do NVR
+      description: Sensor de pessoa ou rosto do canal.
+      selector:
+        entity:
+          filter:
+            - integration: xm_nvr
+              domain: binary_sensor
+    camera:
+      name: Câmera no HA Vision
+      description: Botão "Identificar" da mesma câmera.
+      selector:
+        entity:
+          filter:
+            - integration: ha_vision
+              domain: button
+    duracao:
+      name: Tempo de análise
+      default: 5
+      selector:
+        number:
+          min: 1
+          max: 15
+          unit_of_measurement: s
+    intervalo:
+      name: Intervalo mínimo entre identificações
+      default: 60
+      selector:
+        number:
+          min: 0
+          max: 900
+          unit_of_measurement: s
+    acoes_conhecida:
+      name: Pessoa conhecida
+      default: []
+      selector:
+        action:
+    acoes_desconhecida:
+      name: Pessoa desconhecida
+      default: []
+      selector:
+        action:
+    acoes_sem_rosto:
+      name: Sem rosto visível
+      default: []
+      selector:
+        action:
+
+mode: single
+max_exceeded: silent
+
+triggers:
+  - trigger: state
+    entity_id: !input detector
+    from: "off"
+    to: "on"
+
+actions:
+  - action: ha_vision.identify
+    data:
+      duration_s: !input duracao
+    target:
+      entity_id: !input camera
+    response_variable: resposta
+  - variables:
+      resultados: "{{ resposta.results | default([], true) }}"
+      conhecidos: "{{ resultados | selectattr('known') | sort(attribute='confidence', reverse=true) | list }}"
+      pessoa: "{{ conhecidos[0].person if conhecidos else none }}"
+      confianca: "{{ (conhecidos[0].confidence * 100) | round if conhecidos else 0 }}"
+  - choose:
+      - conditions: "{{ conhecidos | count > 0 }}"
+        sequence: !input acoes_conhecida
+      - conditions: "{{ resultados | count > 0 }}"
+        sequence: !input acoes_desconhecida
+    default: !input acoes_sem_rosto
+  - delay:
+      seconds: !input intervalo

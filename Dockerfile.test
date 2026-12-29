@@ -1,0 +1,6 @@
+# Ambiente de testes: Python 3.14 + Home Assistant (versão fixada pelo pacote de testes)
+FROM python:3.14-slim
+RUN apt-get update && apt-get install -y --no-install-recommends gcc g++ libc6-dev ffmpeg && rm -rf /var/lib/apt/lists/*
+RUN pip install --no-cache-dir uv && uv pip install --system --no-cache pytest-homeassistant-custom-component==0.13.375 ruff ha-ffmpeg
+WORKDIR /app
+ENTRYPOINT ["python", "-m", "pytest", "-p", "no:cacheprovider"]

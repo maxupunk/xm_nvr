@@ -1,0 +1,13 @@
+{
+  "entity": {
+    "binary_sensor": {
+      "person": { "default": "mdi:account-outline", "state": { "on": "mdi:account-alert" } },
+      "face": { "default": "mdi:face-man-outline", "state": { "on": "mdi:face-recognition" } },
+      "vehicle": { "default": "mdi:car-outline", "state": { "on": "mdi:car" } }
+    },
+    "media_player": {
+      "speaker": { "default": "mdi:cctv" },
+      "all_speakers": { "default": "mdi:bullhorn" }
+    }
+  }
+}

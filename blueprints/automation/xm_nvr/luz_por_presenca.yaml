@@ -1,0 +1,108 @@
+blueprint:
+  name: Luz por presença
+  description: >-
+    Apaga a luz quando não há ninguém e, se você quiser, acende quando alguém aparece. Também apaga
+    a luz acesa à mão. Crie uma automação por ambiente.
+  domain: automation
+  homeassistant:
+    min_version: "2024.10.0"
+  input:
+    presenca:
+      name: Presença
+      description: >-
+        Sensor de pessoa ou presença. Para somar vários sensores, crie um grupo de sensores
+        binários.
+      selector:
+        entity:
+          filter:
+            - domain: binary_sensor
+    luzes:
+      name: Luzes
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: [light, switch]
+    espera:
+      name: Apagar após ficar vazio por
+      default: 15
+      selector:
+        number:
+          min: 1
+          max: 120
+          unit_of_measurement: min
+    acender:
+      name: Acender quando alguém aparecer
+      description: Desligue para acender somente à mão.
+      default: true
+      selector:
+        boolean:
+    condicoes_acender:
+      name: Só acender se (opcional)
+      description: "Exemplo: o sol estar abaixo do horizonte."
+      default: []
+      selector:
+        condition:
+
+mode: queued
+
+triggers:
+  - id: chegou
+    trigger: state
+    entity_id: !input presenca
+    not_from: [unknown, unavailable]
+    to: "on"
+  - id: vazio
+    trigger: state
+    entity_id: !input presenca
+    to: "off"
+    for:
+      minutes: !input espera
+  - id: acesa
+    trigger: state
+    entity_id: !input luzes
+    to: "on"
+    for:
+      minutes: !input espera
+
+actions:
+  - variables:
+      acender: !input acender
+  - choose:
+      - alias: Acender
+        conditions:
+          - condition: trigger
+            id: chegou
+          - "{{ acender }}"
+          - alias: Não reacender logo depois de alguém apagar
+            condition: state
+            entity_id: !input luzes
+            state: "off"
+            for:
+              seconds: 30
+          - condition: and
+            conditions: !input condicoes_acender
+        sequence:
+          - action: homeassistant.turn_on
+            target:
+              entity_id: !input luzes
+      - alias: Apagar
+        conditions:
+          - condition: or
+            conditions:
+              - condition: trigger
+                id: vazio
+              # Acesa à mão com o ambiente já vazio.
+              - condition: and
+                conditions:
+                  - condition: trigger
+                    id: acesa
+                  - condition: state
+                    entity_id: !input presenca
+                    state: "off"
+                    for:
+                      minutes: !input espera
+        sequence:
+          - action: homeassistant.turn_off
+            target:
+              entity_id: !input luzes

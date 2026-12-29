@@ -1,0 +1,170 @@
+"""Alto-falante das câmeras como reprodutor de mídia."""
+
+from __future__ import annotations
+
+import asyncio
+from contextlib import aclosing
+import logging
+from typing import Any
+
+from homeassistant.components import media_source
+from homeassistant.components.media_player import (
+    BrowseMedia,
+    MediaPlayerDeviceClass,
+    MediaPlayerEntity,
+    MediaPlayerEntityFeature,
+    MediaPlayerState,
+    MediaType,
+    async_process_play_media_url,
+)
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.helpers.restore_state import RestoreEntity
+
+from .audio import alaw_chunks
+from .const import DOMAIN
+from .dvrip import ALL_CHANNELS, DvripError, DvripPermissionError
+from .entity import XmNvrChannelEntity, XmNvrEntity
+from .hub import XmNvrConfigEntry
+
+_LOGGER = logging.getLogger(__name__)
+
+
+async def async_setup_entry(
+    hass: HomeAssistant,
+    entry: XmNvrConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
+) -> None:
+    """Cria um alto-falante por câmera que aceita voz e um para todas juntas."""
+    channels = [c for c in entry.runtime_data.info.channels if c.can_talk]
+    speakers: list[Speaker] = [ChannelSpeaker(entry, channel, "speaker") for channel in channels]
+    if len(channels) > 1:
+        speakers.append(AllSpeakers(entry, "all_speakers"))
+    async_add_entities(speakers)
+
+
+class Speaker(MediaPlayerEntity, RestoreEntity):
+    """Reproduz mídia e voz (TTS) no canal ``_talk_channel``."""
+
+    _attr_device_class = MediaPlayerDeviceClass.SPEAKER
+    _attr_media_content_type = MediaType.MUSIC
+    _attr_state = MediaPlayerState.IDLE
+    _attr_volume_level = 1.0
+    _attr_supported_features = (
+        MediaPlayerEntityFeature.PLAY_MEDIA
+        | MediaPlayerEntityFeature.MEDIA_ANNOUNCE
+        | MediaPlayerEntityFeature.BROWSE_MEDIA
+        | MediaPlayerEntityFeature.STOP
+        | MediaPlayerEntityFeature.VOLUME_SET
+        | MediaPlayerEntityFeature.VOLUME_STEP
+    )
+    _entry: XmNvrConfigEntry
+    _talk_channel: int
+    _playback: asyncio.Task[None] | None = None
+
+    async def async_added_to_hass(self) -> None:
+        """Recupera o volume usado antes do reinício."""
+        await super().async_added_to_hass()
+        if (last := await self.async_get_last_state()) is not None:
+            self._attr_volume_level = float(last.attributes.get("volume_level", 1.0))
+
+    async def async_will_remove_from_hass(self) -> None:
+        """Interrompe a reprodução ao descarregar."""
+        await self.async_media_stop()
+        await super().async_will_remove_from_hass()
+
+    async def async_browse_media(
+        self, media_content_type: MediaType | str | None = None, media_content_id: str | None = None
+    ) -> BrowseMedia:
+        """Mostra apenas os áudios disponíveis."""
+        return await media_source.async_browse_media(
+            self.hass,
+            media_content_id,
+            content_filter=lambda item: item.media_content_type.startswith("audio/"),
+        )
+
+    async def async_play_media(
+        self, media_type: MediaType | str, media_id: str, **kwargs: Any
+    ) -> None:
+        """Substitui a reprodução atual; retorna quando a câmera aceita a voz."""
+        if media_source.is_media_source_id(media_id):
+            item = await media_source.async_resolve_media(self.hass, media_id, self.entity_id)
+            media_id = item.url
+        url = async_process_play_media_url(self.hass, media_id)
+        await self.async_media_stop()
+        started = self.hass.loop.create_future()
+        self._playback = self._entry.async_create_background_task(
+            self.hass, self._play(url, started), f"{DOMAIN}_{self.entity_id}_playback"
+        )
+        await started
+
+    async def async_media_stop(self) -> None:
+        """Interrompe a reprodução."""
+        if (playback := self._playback) is not None:
+            self._playback = None
+            playback.cancel()
+            await asyncio.wait([playback])
+
+    async def async_set_volume_level(self, volume: float) -> None:
+        """Guarda o volume, aplicado na próxima reprodução."""
+        self._attr_volume_level = volume
+        self.async_write_ha_state()
+
+    async def _play(self, url: str, started: asyncio.Future[None]) -> None:
+        """Abre a voz, reproduz e libera a câmera; ``started`` recebe a falha de abertura."""
+        try:
+            # O NVR tem uma única saída de voz: as câmeras falam uma de cada vez.
+            async with self._entry.runtime_data.talk_lock:
+                talk = await self._entry.runtime_data.open_talk(self._talk_channel)
+                try:
+                    self._set_state(MediaPlayerState.PLAYING)
+                    if not started.done():
+                        started.set_result(None)
+                    volume = self.volume_level or 0.0
+                    async with aclosing(alaw_chunks(self.hass, url, volume)) as audio:
+                        await talk.play(audio)
+                finally:
+                    await talk.close()
+        except (DvripError, HomeAssistantError) as err:
+            if started.done():
+                _LOGGER.warning("Reprodução interrompida em %s: %s", self.entity_id, err)
+            else:
+                error = HomeAssistantError(
+                    translation_domain=DOMAIN,
+                    translation_key=(
+                        "talk_no_permission"
+                        if isinstance(err, DvripPermissionError)
+                        else "talk_failed"
+                    ),
+                    translation_placeholders={"error": str(err)},
+                )
+                error.__cause__ = err
+                started.set_exception(error)
+        finally:
+            if not started.done():
+                started.cancel()
+            self._set_state(MediaPlayerState.IDLE)
+
+    def _set_state(self, state: MediaPlayerState) -> None:
+        self._attr_state = state
+        self.async_write_ha_state()
+
+
+class ChannelSpeaker(XmNvrChannelEntity, Speaker):
+    """Alto-falante de uma câmera."""
+
+    @property
+    def _talk_channel(self) -> int:
+        return self._channel.index
+
+
+class AllSpeakers(XmNvrEntity, Speaker):
+    """Todas as câmeras ao mesmo tempo."""
+
+    _talk_channel = ALL_CHANNELS
+
+    @property
+    def available(self) -> bool:
+        """Depende apenas da conexão com o NVR."""
+        return self._hub.connected
