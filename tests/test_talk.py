@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator
+import math
 from pathlib import Path
+import struct
 from unittest.mock import AsyncMock, patch
 import wave
 
@@ -65,11 +67,22 @@ async def test_talk_refused(ret: int, error: type[DvripError]) -> None:
 
 @pytest.fixture
 def tone(tmp_path: Path) -> str:
+    """Um segundo de tom de 1 kHz, bem baixo (cerca de -26 dBFS de pico)."""
     path = tmp_path / "tom.wav"
     with wave.open(str(path), "wb") as file:
-        file.setparams((2, 2, 44100, 0, "NONE", ""))
-        file.writeframes(b"\x00\x20\x00\x20" * 44100)
+        file.setparams((1, 2, 44100, 0, "NONE", ""))
+        file.writeframes(
+            b"".join(
+                struct.pack("<h", round(1640 * math.sin(2 * math.pi * 1000 * n / 44100)))
+                for n in range(44100)
+            )
+        )
     return str(path)
+
+
+def peak(alaw: bytes) -> int:
+    """Maior código A-law, que cresce com a amplitude (0 a 127)."""
+    return max((byte ^ 0x55) & 0x7F for byte in alaw)
 
 
 async def test_audio_conversion(
@@ -78,8 +91,10 @@ async def test_audio_conversion(
     await setup(hass, entry)
     loud = b"".join([c async for c in alaw_chunks(hass, tone, 1.0)])
     assert len(loud) == pytest.approx(8000, abs=50)
+    # 16 códigos equivalem a 6 dB; o original teria pico próximo de 74.
+    assert 95 <= peak(loud) <= 127
     muted = b"".join([c async for c in alaw_chunks(hass, tone, 0.0)])
-    assert set(muted) <= {0xD5, 0x55} and set(loud) != set(muted)
+    assert peak(muted) == 0
     with pytest.raises(HomeAssistantError):
         [c async for c in alaw_chunks(hass, "/nao/existe.mp3", 1.0)]
 

@@ -15,6 +15,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 
 from .const import RECONNECT_MAX_S, RECONNECT_MIN_S, signal_update
 from .dvrip import (
+    CameraVolume,
     DetectionEvent,
     DetectionKind,
     DvripAuthError,
@@ -57,6 +58,27 @@ class XmNvrHub:
     async def open_talk(self, channel: int) -> TalkSession:
         """Reserva o alto-falante de um canal, em conexão separada da de eventos."""
         return await TalkSession.open(*_connection(self._entry.data), channel=channel)
+
+    async def read_volumes(self) -> list[CameraVolume]:
+        """Lê o volume das câmeras com voz que o informam ao NVR."""
+        session = await open_session(self._entry.data)
+        try:
+            volumes = [
+                await CameraVolume.read(session, channel.index)
+                for channel in self.info.channels
+                if channel.can_talk
+            ]
+        finally:
+            await session.close()
+        return [volume for volume in volumes if volume is not None]
+
+    async def write_volume(self, volume: CameraVolume) -> None:
+        """Grava o volume de uma câmera."""
+        session = await open_session(self._entry.data)
+        try:
+            await volume.write(session)
+        finally:
+            await session.close()
 
     async def run(self, session: DvripSession) -> None:
         """Consome eventos da sessão inicial e reconecta com espera crescente."""

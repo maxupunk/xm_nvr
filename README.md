@@ -29,7 +29,7 @@ Depois:
 1. No NVR, crie um usuário só para o Home Assistant.
 2. Em **Configurações > Dispositivos e serviços > Adicionar integração**, procure **XM NVR**.
 
-A integração não altera a configuração do NVR. Sensibilidade, áreas e ativação das detecções continuam no NVR: um sensor
+A integração só altera a configuração do NVR quando você muda o **Volume da câmera**. Sensibilidade, áreas e ativação das detecções continuam no NVR: um sensor
 cuja detecção está desligada no NVR fica sempre em "não detectado".
 
 ## Login único com o HA Vision
@@ -51,11 +51,11 @@ data:
   message: Bem-vindo! Já vamos atender você.
 ```
 
-- **Experimental:** o envio de voz ainda não foi confirmado em uma câmera real.
 - O usuário do NVR precisa de permissão de voz (intercomunicador).
 - A qualidade é de telefone (8 kHz, mono): ideal para avisos, não para música.
 - As câmeras falam uma de cada vez. Para o mesmo aviso em todas, use **Todas as câmeras**.
-- O volume vale a partir da próxima reprodução.
+- O áudio é reforçado para perto do máximo sem distorcer; o volume vale a partir da próxima reprodução.
+- **Volume da câmera** ajusta o alto-falante na própria câmera. Só aparece se o NVR informar esse valor.
 - Só aparecem as câmeras que informam ao NVR suportar voz.
 
 ## Luz por presença

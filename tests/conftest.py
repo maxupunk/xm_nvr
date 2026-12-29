@@ -34,6 +34,8 @@ class FakeSession:
         self.fetch_info = AsyncMock(return_value=INFO)
         self.subscribe = AsyncMock()
         self.close = AsyncMock()
+        self.get_config = AsyncMock(return_value=None)
+        self.set_config = AsyncMock()
 
     def push(self, channel: int, name: str, active: bool) -> None:
         self.queue.put_nowait(DetectionEvent(channel, name, active, EVENT_KINDS.get(name)))

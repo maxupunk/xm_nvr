@@ -79,6 +79,7 @@ async def test_reconnect_clears_stuck_detection(
 ) -> None:
     with patch("custom_components.xm_nvr.hub.RECONNECT_MIN_S", 0.05):
         await setup(hass, entry)
+        open_mock.reset_mock()
         session.push(0, "VideoMotion", True)
         await settle(hass)
         assert state(hass, "ch1_motion") == "on"
@@ -88,7 +89,7 @@ async def test_reconnect_clears_stuck_detection(
         await asyncio.sleep(0.1)
         await settle(hass)
     assert state(hass, "ch1_motion") == "off"
-    assert open_mock.await_count == 2
+    open_mock.assert_awaited_once()
 
 
 async def test_auth_failure_while_running_stops_and_asks_reauth(
@@ -96,11 +97,12 @@ async def test_auth_failure_while_running_stops_and_asks_reauth(
 ) -> None:
     with patch("custom_components.xm_nvr.hub.RECONNECT_MIN_S", 0):
         await setup(hass, entry)
+        open_mock.reset_mock()
         open_mock.side_effect = DvripAuthError("205")
         session.drop()
         await asyncio.sleep(0.05)
         await settle(hass)
-    assert open_mock.await_count == 2
+    open_mock.assert_awaited_once()
     assert [f["context"]["source"] for f in hass.config_entries.flow.async_progress()] == [
         SOURCE_REAUTH
     ]

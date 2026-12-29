@@ -71,6 +71,11 @@
       "all_speakers": {
         "name": "All speakers"
       }
+    },
+    "number": {
+      "camera_volume": {
+        "name": "Camera volume"
+      }
     }
   },
   "exceptions": {
@@ -82,6 +87,9 @@
     },
     "talk_no_permission": {
       "message": "The NVR user is not allowed to talk through the cameras. Grant it the talk (intercom) permission on the NVR."
+    },
+    "volume_failed": {
+      "message": "The camera did not accept the volume: {error}"
     }
   }
 }

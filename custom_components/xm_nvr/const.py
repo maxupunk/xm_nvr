@@ -4,7 +4,7 @@ from homeassistant.const import Platform
 
 DOMAIN = "xm_nvr"
 DEFAULT_PORT = 34567
-PLATFORMS = [Platform.BINARY_SENSOR, Platform.MEDIA_PLAYER]
+PLATFORMS = [Platform.BINARY_SENSOR, Platform.MEDIA_PLAYER, Platform.NUMBER]
 
 RECONNECT_MIN_S = 2.0
 RECONNECT_MAX_S = 60.0

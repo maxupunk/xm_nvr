@@ -8,7 +8,7 @@ from contextlib import suppress
 import struct
 from typing import Any, Self
 
-from .client import RET_OK, DvripSession
+from .client import RET_NO_PERMISSION, RET_OK, DvripSession
 from .errors import DvripError, DvripPermissionError
 
 MSG_TALK = 1430
@@ -24,7 +24,6 @@ PADDING_FRAMES = 8  # o alto-falante demora a abrir e corta o fim sem esta folga
 LEAD_S = 0.2  # áudio adiantado para absorver oscilações da rede
 
 _AUDIO_HEADER = struct.Struct("<4sBBH")
-RET_NO_PERMISSION = 107
 _ACCEPTED = {RET_OK, 205, 603}  # 205 e 603 também são aceitos pelo aplicativo oficial
 _AUDIO_FORMAT = {"BitRate": 0, "EncodeType": "G711_ALAW", "SampleBit": 8, "SampleRate": 8}
 

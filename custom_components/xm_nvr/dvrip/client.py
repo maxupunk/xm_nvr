@@ -8,18 +8,21 @@ from contextlib import suppress
 from typing import Any, Self
 
 from . import protocol
-from .errors import DvripAuthError, DvripError
+from .errors import DvripAuthError, DvripError, DvripPermissionError
 from .models import DetectionEvent, NvrInfo, parse_channels, parse_event
 
 MSG_LOGIN = 1000
 MSG_KEEPALIVE = 1006
 MSG_SYSTEM_INFO = 1020
+MSG_CONFIG_SET = 1040
+MSG_CONFIG_GET = 1042
 MSG_CHANNEL_TITLE = 1048
 MSG_CHANNEL_FUNCTION = 1362
 MSG_ALARM_SUBSCRIBE = 1500
 MSG_ALARM_PUSH = 1504
 
 RET_OK = 100
+RET_NO_PERMISSION = 107
 RET_SESSION_LIMIT = 202
 TIMEOUT_S = 10.0
 KEEPALIVE_S = 10.0
@@ -82,6 +85,19 @@ class DvripSession:
                 titles.get("ChannelTitle"), functions.get("ChannelSystemFunction")
             ),
         )
+
+    async def get_config(self, name: str) -> Any | None:
+        """Lê uma configuração; None se o NVR não a oferece."""
+        body = await self._request(MSG_CONFIG_GET, self._named(name))
+        return body.get(name) if body.get("Ret") == RET_OK else None
+
+    async def set_config(self, name: str, value: Any) -> None:
+        """Grava uma configuração."""
+        ret = (await self.command(MSG_CONFIG_SET, name, value)).get("Ret")
+        if ret == RET_NO_PERMISSION:
+            raise DvripPermissionError("Usuário do NVR sem permissão para configurar")
+        if ret != RET_OK:
+            raise DvripError(f"NVR recusou a configuração (código {ret})")
 
     async def subscribe(self) -> None:
         """Pede ao NVR para enviar os alarmes por esta conexão."""

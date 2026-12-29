@@ -33,6 +33,8 @@ class FakeNvr:
         self.received: list[tuple[int, dict]] = []
         self.media: list[tuple[int, bytes]] = []
         self.talk_ret = 100
+        self.configs: dict[str, object] = {}
+        self.config_ret = 100
 
     async def __aenter__(self) -> FakeNvr:
         self.server = await asyncio.start_server(self._serve, "127.0.0.1", 0)
@@ -61,6 +63,11 @@ class FakeNvr:
                     (message_id, protocol.decode_body(await reader.readexactly(size)))
                 )
                 body = {"Ret": 100, **replies.get(message_id, {})}
+                name = self.received[-1][1].get("Name")
+                if message_id == 1042:
+                    body |= {name: self.configs[name]} if name in self.configs else {"Ret": 607}
+                elif message_id == 1040:
+                    body["Ret"] = self.config_ret
                 raw = json.dumps(body, ensure_ascii=False).encode("latin-1") + b"\n\x00"
                 packet = (
                     protocol.HEADER.pack(255, 1, 0, 42, 0, 0, 0, message_id + 1, len(raw)) + raw
