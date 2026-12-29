@@ -10,7 +10,6 @@ import wave
 
 from homeassistant.components import stt
 from homeassistant.components.assist_pipeline.audio_enhancer import MicroVadSpeexEnhancer
-from homeassistant.components.assist_pipeline.vad import VoiceCommandSegmenter
 from homeassistant.components.ffmpeg import get_ffmpeg_manager
 from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_USERNAME
 from homeassistant.core import HomeAssistant
@@ -23,7 +22,9 @@ RTSP_PORT = 554
 SAMPLE_RATE = 16000
 CHUNK_S = 0.01  # tamanho exigido pelo detector de voz
 CHUNK_BYTES = int(SAMPLE_RATE * CHUNK_S) * 2
-SILENCE_S = 1.0  # pausa que encerra a frase
+SILENCE_S = 1.5  # pausa que encerra a frase
+MIN_SPEECH_S = 0.3  # menos que isso é ruído
+SPEECH_PROBABILITY = 0.2  # baixo: longe da câmera a voz chega fraca
 CONNECT_TIMEOUT_S = 15
 
 
@@ -61,19 +62,31 @@ async def microphone(
 
 
 class SpeechDetector:
-    """Decide, bloco a bloco, quando a pessoa terminou de falar."""
+    """Decide, bloco a bloco, quando a pessoa terminou de falar.
+
+    Só o silêncio contínuo encerra. O ``VoiceCommandSegmenter`` do Assist soma as pausas entre as
+    palavras e corta frases ditas longe do microfone.
+    """
 
     def __init__(self) -> None:
         self._vad = MicroVadSpeexEnhancer(0, 0, True)
-        self._segmenter = VoiceCommandSegmenter(silence_seconds=SILENCE_S, timeout_seconds=60)
+        self._speech = 0
+        self._silence = 0
         self.heard = False
 
     def ended(self, chunk: bytes) -> bool:
         """Processa um bloco; verdadeiro quando a frase acabou."""
         probability = self._vad.enhance_chunk(chunk, 0).speech_probability
-        finished = not self._segmenter.process(CHUNK_S, probability)
-        self.heard = self.heard or self._segmenter.in_command
-        return finished
+        if (probability or 0.0) > SPEECH_PROBABILITY:
+            self._speech += 1
+            self._silence = 0
+        else:
+            self._silence += 1
+        self.heard = self.heard or self._speech * CHUNK_S >= MIN_SPEECH_S
+        if self._silence * CHUNK_S < SILENCE_S:
+            return False
+        self._speech = 0
+        return self.heard
 
 
 async def record_speech(

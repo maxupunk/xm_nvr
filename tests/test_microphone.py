@@ -47,11 +47,19 @@ async def test_recording_ends_when_the_person_stops_talking() -> None:
     ready.set()
     audio = chunks((SILENCE, 100), (SPEECH, 200), (SILENCE, 1000))
     pcm = await mic.record_speech(audio, 20, ready)
-    assert len(pcm) / mic.CHUNK_BYTES == pytest.approx(400, abs=5)
+    assert len(pcm) / mic.CHUNK_BYTES == pytest.approx(450, abs=5)
     # Pausa curta no meio da frase não encerra.
     audio = chunks((SPEECH, 150), (SILENCE, 60), (SPEECH, 100), (SILENCE, 1000))
     pcm = await mic.record_speech(audio, 20, ready)
-    assert len(pcm) / mic.CHUNK_BYTES == pytest.approx(410, abs=5)
+    assert len(pcm) / mic.CHUNK_BYTES == pytest.approx(460, abs=5)
+
+
+async def test_short_pauses_do_not_add_up() -> None:
+    ready = asyncio.Event()
+    ready.set()
+    words = [(SPEECH, 40), (SILENCE, 60)] * 6
+    pcm = await mic.record_speech(chunks(*words, (SILENCE, 1000)), 20, ready)
+    assert pcm.count(SPEECH) == 240
 
 
 async def test_recording_limits() -> None:
