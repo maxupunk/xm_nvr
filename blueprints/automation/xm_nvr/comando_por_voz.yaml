@@ -40,8 +40,10 @@ blueprint:
           multiple: true
     nomes_no_inicio:
       name: Variações do nome no começo da frase
-      description: Palavras comuns que a transcrição troca pelo nome. Só valem como primeira palavra.
-      default: [Já, Jab, Jabs, Jav]
+      description: >-
+        O que a transcrição troca pelo nome, só como primeira palavra. Aceita expressão regular: a
+        primeira de fábrica cobre Já, Jabs, Java, Jazz, Já vi e semelhantes.
+      default: ["D?J[aá][brvz]?\\w{0,3}(?: (?:vis?|diz))?", Jardim]
       selector:
         text:
           multiple: true
