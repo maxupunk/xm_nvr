@@ -84,12 +84,12 @@ response_variable: escuta
 O blueprint **Comando de voz pela câmera** (`blueprints/automation/xm_nvr/comando_por_voz.yaml`) atende
 quem o [HA Vision](https://github.com/maxupunk/ha-vision) conhece:
 
-1. A pessoa olha para a câmera, com **Detectar olhar** ligado no HA Vision. O microfone abre em
-   silêncio, por até três frases.
-2. Ela chama pelo nome:
-   - **"Jarvis, acenda a luz da sala"**: o comando é executado e respondido pela câmera.
-   - **"Jarvis"**: a câmera toca um sinal e espera o comando.
-3. Sem o nome, nada acontece e nenhum som é tocado.
+1. A pessoa olha para a câmera por cerca de 1 segundo, com **Detectar olhar** ligado no HA Vision.
+2. A câmera reconhece quem é, abre o microfone e toca um sinal: pode falar.
+3. A pessoa diz o comando: **"Acenda a luz da sala"** ou **"Master, acenda a luz da sala"**. O nome só é
+   obrigatório em frases que não começam com um comando claro; a lista é configurável.
+4. A câmera executa e responde. Se não entender, ou se ouvir só o nome, toca o sinal e ouve mais uma
+   vez.
 
 > **Uma foto pode enganar o reconhecimento de rosto.** Por isso só valem os assuntos permitidos (de
 > fábrica, luzes e perguntas), e portas, fechaduras e alarmes ficam bloqueados. Libere ao Assist apenas

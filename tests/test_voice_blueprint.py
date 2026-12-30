@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 import shutil
+from typing import Any
 
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
 from homeassistant.setup import async_setup_component
@@ -14,60 +15,20 @@ SPEAKER = "media_player.lab"
 REFUSED = "Esse comando não está liberado por voz."
 
 
-@pytest.mark.parametrize(
-    ("heard", "chimes", "command", "answer"),
-    [
-        (["Javes, acenda a luz da recepção."], [False], "acenda a luz da recepção.", "Feito"),
-        (["Oi, JARVIS! Quanto está quente?"], [False], "Quanto está quente?", "Feito"),
-        (["Já, apague a luz."], [False], "apague a luz.", "Feito"),
-        (["Já vi, desliga a luz."], [False], "desliga a luz.", "Feito"),
-        (["Já, Jarvis, apague a luz."], [False], "apague a luz.", "Feito"),
-        (["Jazz! Desliga a luz."], [False], "Desliga a luz.", "Feito"),
-        (["Jabs, desliga a luz."], [False], "desliga a luz.", "Feito"),
-        (["Jacques, desliga a luz."], [False], "desliga a luz.", "Feito"),
-        (["Jardim, que horas são?"], [False], "que horas são?", "Feito"),
-        # Só o nome: toca o sinal e o comando dispensa repetir o nome.
-        (["Jarvis.", "Apague a luz."], [False, True], "Apague a luz.", "Feito"),
-        (["Jarvis.", "Jarvis, apague a luz."], [False, True], "apague a luz.", "Feito"),
-        (["Jarvis.", ""], [False, True], None, None),
-        # Conversa e silêncio não gastam a vez de quem chama depois, nem tocam nada.
-        (
-            ["", "Eu já apaguei a luz.", "Jarvis, apague a luz."],
-            [False] * 3,
-            "apague a luz.",
-            "Feito",
-        ),
-        (
-            ["Bom dia.", "", "Jarvis.", "Apague a luz."],
-            [False] * 3 + [True],
-            "Apague a luz.",
-            "Feito",
-        ),
-        (["Acenda a luz.", "Já vi a luz acesa.", "Janela aberta."], [False] * 3, None, None),
-        (["Jarvis, abra o portão."], [False], None, REFUSED),
-        (["Jarvis, acenda a luz e abra o portão."], [False], None, REFUSED),
-        (["Jarvis, destranque a fechadura."], [False], None, REFUSED),
-        (["Java, toque uma música."], [False], None, "Não entendi. Ouvi: toque uma música."),
-    ],
-)
-async def test_command(
-    hass: HomeAssistant,
-    heard: list[str],
-    chimes: list[bool],
-    command: str | None,
-    answer: str | None,
-) -> None:
+async def _run(hass: HomeAssistant, heard: list[str], **inputs: Any) -> tuple[list[str], list[str]]:
+    """Simula um olhar em que a câmera ouve ``heard``; devolve os comandos e as respostas."""
     source = Path(__file__).parents[1] / "blueprints/automation/xm_nvr/comando_por_voz.yaml"
     target = Path(hass.config.path("blueprints/automation/xm_nvr_test/voz.yaml"))
     await hass.async_add_executor_job(lambda: target.parent.mkdir(parents=True, exist_ok=True))
     await hass.async_add_executor_job(shutil.copy, source, target)
     commands: list[str] = []
-    played: list[bool] = []
+    listened: list[str] = []
 
     async def listen(call: ServiceCall) -> dict:
         assert call.data["entity_id"] == [SPEAKER]
-        played.append(call.data["chime"])
-        return {SPEAKER: {"text": heard[len(played) - 1]}}
+        assert call.data.get("chime", True)
+        listened.append(heard[len(listened)])
+        return {SPEAKER: {"text": listened[-1]}}
 
     async def process(call: ServiceCall) -> dict:
         assert call.data["language"] == "pt-BR"
@@ -81,7 +42,7 @@ async def test_command(
         "conversation", "process", process, supports_response=SupportsResponse.OPTIONAL
     )
     spoken = async_mock_service(hass, "tts", "speak")
-    inputs = {"camera": "lab", "alto_falante": SPEAKER, "transcricao": "stt.x", "voz": "tts.x"}
+    inputs |= {"camera": "lab", "alto_falante": SPEAKER, "transcricao": "stt.x", "voz": "tts.x"}
     blueprint = {"path": "xm_nvr_test/voz.yaml", "input": inputs}
     assert await async_setup_component(
         hass, "automation", {"automation": {"use_blueprint": blueprint}}
@@ -90,10 +51,48 @@ async def test_command(
 
     hass.bus.async_fire("ha_vision_attention", {"camera": "outra"})
     await hass.async_block_till_done()
-    assert not played and not spoken and not commands
+    assert not listened and not spoken and not commands
 
     hass.bus.async_fire("ha_vision_attention", {"camera": "lab"})
     await hass.async_block_till_done()
-    assert played == chimes
+    assert listened == heard
+    return commands, [call.data["message"] for call in spoken]
+
+
+@pytest.mark.parametrize(
+    ("heard", "command", "answer"),
+    [
+        (["Master, acenda a luz da recepção."], "acenda a luz da recepção.", "Feito"),
+        (["Oi, MASTER! Quanto está quente?"], "Quanto está quente?", "Feito"),
+        (["Marker, apague a luz."], "apague a luz.", "Feito"),
+        (["Marthe, que horas são?"], "que horas são?", "Feito"),
+        # Depois do sinal, um comando claro dispensa o nome.
+        (["Desliga a luz da recepção."], "Desliga a luz da recepção.", "Feito"),
+        (["Que horas são?"], "Que horas são?", "Feito"),
+        # Só o nome, ou uma frase não entendida: toca o sinal e ouve mais uma vez.
+        (["Master.", "Apague a luz."], "Apague a luz.", "Feito"),
+        (["A matter.", "Master, apague a luz."], "apague a luz.", "Feito"),
+        (["Dance at song.", "Liga a luz."], "Liga a luz.", "Feito"),
+        (["Master.", ""], None, None),
+        # Silêncio e conversa terminam sem resposta.
+        ([""], None, None),
+        (["Eu já apaguei a luz.", "Apagaram a luz ontem."], None, None),
+        (["Liga para o cliente.", "Qual luz ele comprou?"], None, None),
+        (["Master, abra o portão."], None, REFUSED),
+        (["Acenda a luz e abra o portão."], None, REFUSED),
+        (["Master, destranque a fechadura."], None, REFUSED),
+        (["Master, toque uma música."], None, "Não entendi. Ouvi: toque uma música."),
+    ],
+)
+async def test_command(
+    hass: HomeAssistant, heard: list[str], command: str | None, answer: str | None
+) -> None:
+    commands, answers = await _run(hass, heard)
     assert commands == ([command] if command else [])
-    assert [call.data["message"] for call in spoken] == ([answer] if answer else [])
+    assert answers == ([answer] if answer else [])
+
+
+async def test_name_can_be_required(hass: HomeAssistant) -> None:
+    """Sem comandos diretos, só vale o que vier depois do nome."""
+    commands, _ = await _run(hass, ["Liga a luz.", "Master, liga a luz."], diretos=[])
+    assert commands == ["liga a luz."]

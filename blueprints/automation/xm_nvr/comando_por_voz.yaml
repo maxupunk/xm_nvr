@@ -1,9 +1,9 @@
 blueprint:
   name: Comando de voz pela câmera
   description: >-
-    Quem é conhecido olha para a câmera e chama pelo nome: "Jarvis, acenda a luz". Só o nome também
-    vale: a câmera toca um sinal e espera o comando. Sem o nome, ela não faz nada, nem som. Precisa do
-    HA Vision com **Detectar olhar** ligado na câmera.
+    Quem é conhecido olha para a câmera, ela toca um sinal e ouve o comando: "Acenda a luz" ou "Master,
+    acenda a luz". Se não entender, toca o sinal e ouve mais uma vez. Precisa do HA Vision com
+    **Detectar olhar** ligado na câmera.
   domain: automation
   homeassistant:
     min_version: "2024.10.0"
@@ -35,17 +35,24 @@ blueprint:
     nomes:
       name: Nome para chamar
       description: Inclua as variações que a transcrição costuma escrever.
-      default: [Jarvis, Javis, Javes, Java, Jarves, Jarvez, Djarvis, Jarbas]
+      default: [Master, Masters, Máster]
       selector:
         text:
           multiple: true
     nomes_no_inicio:
       name: Variações do nome no começo da frase
       description: >-
-        O que a transcrição troca pelo nome, só como primeira palavra. Aceita expressão regular. As de
-        fábrica cobrem Jabs, Java, Jazz e semelhantes; "Já" e "Já vi" só valem seguidos de vírgula,
-        porque também começam conversas comuns.
-      default: ["D?J[aá][brvz]\\w{0,3}", "J[aá](?: (?:vis?|diz))?(?=,)", Jacques, Jardim]
+        O que a transcrição troca pelo nome, só como primeira palavra. Aceita expressão regular.
+      default: ["(?:A )?matter", "Mar(?:t\\w{0,3}|k(?:er|et)?)", Mathe, Mestre]
+      selector:
+        text:
+          multiple: true
+    diretos:
+      name: Comandos que dispensam o nome
+      description: >-
+        Começos de frase aceitos sem o nome, desde que o assunto seja permitido. Deixe vazio para
+        exigir sempre o nome.
+      default: [liga, ligue, ligar, desliga, desligue, desligar, acende, acenda, acender, apaga, apague, apagar, que horas, que dia]
       selector:
         text:
           multiple: true
@@ -92,28 +99,29 @@ actions:
       chamada: >-
         {{ '(?i)^(?:.*?\\b(?:' ~ nomes | join('|') ~ ')|\\W*(?:' ~ nomes_no_inicio | join('|')
            ~ '))\\b[\\s,.!?:;-]*' }}
-      chamado: false
-      comando: ""
+      diretos: !input diretos
       permitidos: !input permitidos
       bloqueados: !input bloqueados
-  # Ouve em silêncio até alguém chamar. Se vier só o nome, toca o sinal e ouve o comando.
+      direto: "{{ '(?i)\\\\W*(?:' ~ diretos | join('|') ~ ')\\\\b' if diretos else '(?!)' }}"
+      permitido: "{{ '(?i)\\\\b(?:' ~ permitidos | join('|') ~ ')\\\\b' }}"
+      chamado: false
+      comando: ""
+  # O sinal diz "pode falar". Só o nome, ou uma frase não entendida, dá direito a mais uma escuta.
   - repeat:
       sequence:
-        - variables:
-            sinal: "{{ chamado }}"
         - action: xm_nvr.listen
           target:
             entity_id: !input alto_falante
           data:
-            duration: 10
-            chime: "{{ sinal }}"
             stt_entity_id: !input transcricao
           response_variable: escuta
         - variables:
             texto: "{{ escuta[alto_falante].text }}"
-            chamado: "{{ sinal or texto is match(chamada) }}"
-            comando: "{{ texto | regex_replace(chamada, '') | trim if chamado else '' }}"
-      until: "{{ comando != '' or sinal or (repeat.index >= 3 and not chamado) }}"
+            chamado: "{{ chamado or texto is match(chamada) }}"
+            comando: >-
+              {{ texto | regex_replace(chamada, '') | trim if chamado
+                 else texto if texto is match(direto) and texto is search(permitido) }}
+      until: "{{ comando != '' or texto == '' or repeat.index >= 2 }}"
   - condition: "{{ comando != '' }}"
   - choose:
       - conditions: "{{ comando is search('(?i)\\\\b(?:' ~ bloqueados | join('|') ~ ')') }}"
@@ -124,7 +132,7 @@ actions:
             data:
               media_player_entity_id: !input alto_falante
               message: Esse comando não está liberado por voz.
-      - conditions: "{{ comando is not search('(?i)\\\\b(?:' ~ permitidos | join('|') ~ ')\\\\b') }}"
+      - conditions: "{{ comando is not search(permitido) }}"
         sequence:
           - action: tts.speak
             target:
