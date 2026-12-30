@@ -4,9 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator
-from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
-import wave
 
 from homeassistant.components import stt
 from homeassistant.core import HomeAssistant
@@ -110,9 +108,7 @@ async def listen(hass: HomeAssistant, **data: object) -> dict:
     return result[entity_id]
 
 
-async def test_listen(
-    hass: HomeAssistant, entry: MockConfigEntry, open_mock: AsyncMock, tmp_path: Path
-) -> None:
+async def test_listen(hass: HomeAssistant, entry: MockConfigEntry, open_mock: AsyncMock) -> None:
     await setup(hass, entry)
     order: list[str] = []
     heard: list[bytes] = []
@@ -189,15 +185,6 @@ async def test_listen(
         assert await listen(hass, stt_entity_id="stt.x", chime=False) == {"text": ""}
 
         source[:] = [(SPEECH, 100), (SILENCE, 500)]
-        path = tmp_path / "a.wav"
-        with pytest.raises(HomeAssistantError) as error:
-            await listen(hass, filename=str(path), chime=False)
-        assert "not allowed to write" in str(error.value)
-        hass.config.allowlist_external_dirs = {str(tmp_path)}
-        assert await listen(hass, filename=str(path), chime=False) == {"text": None}
-        with wave.open(str(path)) as file:
-            assert file.getframerate() == 16000 and file.getnframes() > 16000
-
         get_engine.return_value = None
         with pytest.raises(HomeAssistantError) as error:
             await listen(hass, stt_entity_id="stt.x", chime=False)

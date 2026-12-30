@@ -7,10 +7,21 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity import Entity
 
 from .const import DOMAIN, signal_update
-from .dvrip import Channel
+from .dvrip import Channel, NvrInfo
 from .hub import XmNvrConfigEntry
 
 MANUFACTURER = "Xiongmai"
+
+
+def nvr_device(entry: XmNvrConfigEntry, info: NvrInfo) -> DeviceInfo:
+    """Dispositivo do NVR, do qual dependem os dispositivos dos canais."""
+    return DeviceInfo(
+        identifiers={(DOMAIN, info.serial)},
+        name=entry.title,
+        manufacturer=MANUFACTURER,
+        model=info.model,
+        sw_version=info.firmware,
+    )
 
 
 class XmNvrEntity(Entity):
@@ -26,13 +37,7 @@ class XmNvrEntity(Entity):
         info = self._hub.info
         self._attr_translation_key = key
         self._attr_unique_id = f"{info.serial}_{key}"
-        self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, info.serial)},
-            name=entry.title,
-            manufacturer=MANUFACTURER,
-            model=info.model,
-            sw_version=info.firmware,
-        )
+        self._attr_device_info = nvr_device(entry, info)
 
     async def async_added_to_hass(self) -> None:
         """Assina as mudanças do hub."""
@@ -55,7 +60,7 @@ class XmNvrChannelEntity(XmNvrEntity):
             name=f"NVR {channel.name}",
             manufacturer=MANUFACTURER,
             model=f"Canal {channel.number}",
-            via_device=(DOMAIN, serial),
+            via_device_id=self._hub.device_id,
         )
 
     @property

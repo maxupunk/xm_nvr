@@ -30,17 +30,16 @@ from .const import DOMAIN
 from .dvrip import ALL_CHANNELS, DvripError, DvripPermissionError
 from .entity import XmNvrChannelEntity, XmNvrEntity
 from .hub import XmNvrConfigEntry
-from .microphone import ECHO_S, microphone, record_speech, save_wav, transcribe
+from .microphone import ECHO_S, microphone, record_speech, transcribe
 
 _LOGGER = logging.getLogger(__name__)
 
 LISTENING_SOUND = str(Path(__file__).parent / "sounds" / "listening.wav")
 LISTEN_SCHEMA = {
     vol.Optional("duration", default=8): vol.All(vol.Coerce(float), vol.Range(1, 30)),
-    vol.Optional("stt_entity_id"): cv.entity_domain("stt"),
+    vol.Required("stt_entity_id"): cv.entity_domain("stt"),
     vol.Optional("chime", default=True): cv.boolean,
     vol.Optional("language", default="pt-BR"): cv.string,
-    vol.Optional("filename"): cv.string,
 }
 
 
@@ -123,19 +122,12 @@ class Speaker(MediaPlayerEntity, RestoreEntity):
         duration: float,
         language: str,
         chime: bool,
-        stt_entity_id: str | None = None,
-        filename: str | None = None,
+        stt_entity_id: str,
     ) -> ServiceResponse:
         """Ouve a câmera até a pessoa parar de falar e devolve o que foi dito."""
         if self._talk_channel == ALL_CHANNELS:
             raise HomeAssistantError(translation_domain=DOMAIN, translation_key="listen_one_camera")
-        if filename and not self.hass.config.is_allowed_path(filename):
-            raise HomeAssistantError(translation_domain=DOMAIN, translation_key="path_not_allowed")
         pcm = await self._record(duration, chime)
-        if filename:
-            await self.hass.async_add_executor_job(save_wav, filename, pcm)
-        if stt_entity_id is None:
-            return {"text": None}
         text = await transcribe(self.hass, stt_entity_id, language, pcm) if pcm else ""
         return {"text": text}
 

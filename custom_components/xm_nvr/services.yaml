@@ -12,6 +12,7 @@ listen:
           max: 30
           unit_of_measurement: s
     stt_entity_id:
+      required: true
       selector:
         entity:
           domain: stt
@@ -21,8 +22,5 @@ listen:
         boolean:
     language:
       default: pt-BR
-      selector:
-        text:
-    filename:
       selector:
         text:

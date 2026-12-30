@@ -7,7 +7,6 @@ import asyncio
 from collections.abc import AsyncGenerator, AsyncIterator, Mapping
 from contextlib import suppress
 from typing import Any
-import wave
 
 from homeassistant.components import stt
 from homeassistant.components.assist_pipeline.audio_enhancer import MicroVadSpeexEnhancer
@@ -154,10 +153,3 @@ async def transcribe(hass: HomeAssistant, engine_id: str, language: str, pcm: by
     if result.result is not stt.SpeechResultState.SUCCESS:
         raise HomeAssistantError(translation_domain=DOMAIN, translation_key="stt_unavailable")
     return result.text or ""
-
-
-def save_wav(path: str, pcm: bytes) -> None:
-    """Guarda a gravação em um arquivo WAV."""
-    with wave.open(path, "wb") as file:
-        file.setparams((1, 2, SAMPLE_RATE, 0, "NONE", ""))
-        file.writeframes(pcm)

@@ -1,8 +1,9 @@
 blueprint:
   name: Comando de voz pela câmera
   description: >-
-    Quando alguém conhecido olha para a câmera por 2 segundos, ela toca um sinal, ouve, e obedece se
-    a frase começar pelo nome escolhido. Precisa do HA Vision com **Detectar olhar** ligado na câmera.
+    Quem é conhecido olha para a câmera e chama pelo nome: "Jarvis, acenda a luz". Só o nome também
+    vale: a câmera toca um sinal e espera o comando. Sem o nome, ela não faz nada, nem som. Precisa do
+    HA Vision com **Detectar olhar** ligado na câmera.
   domain: automation
   homeassistant:
     min_version: "2024.10.0"
@@ -41,9 +42,10 @@ blueprint:
     nomes_no_inicio:
       name: Variações do nome no começo da frase
       description: >-
-        O que a transcrição troca pelo nome, só como primeira palavra. Aceita expressão regular: a
-        primeira de fábrica cobre Já, Jabs, Java, Jazz, Já vi e semelhantes.
-      default: ["D?J[aá][brvz]?\\w{0,3}(?: (?:vis?|diz))?", Jardim]
+        O que a transcrição troca pelo nome, só como primeira palavra. Aceita expressão regular. As de
+        fábrica cobrem Jabs, Java, Jazz e semelhantes; "Já" e "Já vi" só valem seguidos de vírgula,
+        porque também começam conversas comuns.
+      default: ["D?J[aá][brvz]\\w{0,3}", "J[aá](?: (?:vis?|diz))?(?=,)", Jacques, Jardim]
       selector:
         text:
           multiple: true
@@ -87,22 +89,31 @@ actions:
       alto_falante: !input alto_falante
       nomes: !input nomes
       nomes_no_inicio: !input nomes_no_inicio
+      chamada: >-
+        {{ '(?i)^(?:.*?\\b(?:' ~ nomes | join('|') ~ ')|\\W*(?:' ~ nomes_no_inicio | join('|')
+           ~ '))\\b[\\s,.!?:;-]*' }}
+      chamado: false
+      comando: ""
       permitidos: !input permitidos
       bloqueados: !input bloqueados
-  - action: xm_nvr.listen
-    target:
-      entity_id: !input alto_falante
-    data:
-      duration: 10
-      stt_entity_id: !input transcricao
-    response_variable: escuta
-  - variables:
-      comando: >-
-        {% set texto = escuta[alto_falante].text or '' %}
-        {% set resto = ')\\b[\\s,.!?:;-]*(.*)' %}
-        {{ (texto | regex_findall('(?i)\\b(?:' ~ nomes | join('|') ~ resto)
-            + texto | regex_findall('(?i)^\\W*(?:' ~ nomes_no_inicio | join('|') ~ resto))
-           | first | default('', true) | trim }}
+  # Ouve em silêncio até alguém chamar. Se vier só o nome, toca o sinal e ouve o comando.
+  - repeat:
+      sequence:
+        - variables:
+            sinal: "{{ chamado }}"
+        - action: xm_nvr.listen
+          target:
+            entity_id: !input alto_falante
+          data:
+            duration: 10
+            chime: "{{ sinal }}"
+            stt_entity_id: !input transcricao
+          response_variable: escuta
+        - variables:
+            texto: "{{ escuta[alto_falante].text }}"
+            chamado: "{{ sinal or texto is match(chamada) }}"
+            comando: "{{ texto | regex_replace(chamada, '') | trim if chamado else '' }}"
+      until: "{{ comando != '' or sinal or (repeat.index >= 3 and not chamado) }}"
   - condition: "{{ comando != '' }}"
   - choose:
       - conditions: "{{ comando is search('(?i)\\\\b(?:' ~ bloqueados | join('|') ~ ')') }}"

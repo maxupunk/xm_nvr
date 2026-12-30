@@ -99,9 +99,6 @@
     },
     "listen_one_camera": {
       "message": "Escolha uma única câmera para ouvir."
-    },
-    "path_not_allowed": {
-      "message": "O Home Assistant não tem permissão para gravar neste arquivo."
     }
   },
   "services": {
@@ -120,10 +117,6 @@
         "language": {
           "name": "Idioma",
           "description": "Idioma falado."
-        },
-        "filename": {
-          "name": "Arquivo",
-          "description": "Opcional. Também guarda a gravação neste arquivo WAV."
         },
         "chime": {
           "name": "Sinal sonoro",

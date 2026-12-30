@@ -99,9 +99,6 @@
     },
     "listen_one_camera": {
       "message": "Choose a single camera to listen to."
-    },
-    "path_not_allowed": {
-      "message": "Home Assistant is not allowed to write to this file."
     }
   },
   "services": {
@@ -120,10 +117,6 @@
         "language": {
           "name": "Language",
           "description": "Spoken language."
-        },
-        "filename": {
-          "name": "File",
-          "description": "Optional. Also saves the recording to this WAV file."
         },
         "chime": {
           "name": "Chime",

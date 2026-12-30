@@ -15,39 +15,59 @@ REFUSED = "Esse comando não está liberado por voz."
 
 
 @pytest.mark.parametrize(
-    ("heard", "command", "answer"),
+    ("heard", "chimes", "command", "answer"),
     [
-        ("Javes, acenda a luz da recepção.", "acenda a luz da recepção.", "Feito"),
-        ("Oi, JARVIS! Quanto está a temperatura?", "Quanto está a temperatura?", "Feito"),
-        ("Acenda a luz da recepção.", None, None),
-        ("Já, apague a luz do laboratório.", "apague a luz do laboratório.", "Feito"),
-        ("Já, Jarvis, apague a luz.", "apague a luz.", "Feito"),
-        ("Jazz! Desliga a luz da recepção.", "Desliga a luz da recepção.", "Feito"),
-        ("Jabs, desliga a luz.", "desliga a luz.", "Feito"),
-        ("Já vi desliga a luz.", "desliga a luz.", "Feito"),
-        ("Jardim, que horas são?", "que horas são?", "Feito"),
-        ("Janela aberta apaga a luz", None, None),
-        ("Eu já apaguei a luz.", None, None),
-        ("Jarvis.", None, None),
-        ("", None, None),
-        ("Jarvis, abra o portão.", None, REFUSED),
-        ("Jarvis, acenda a luz e abra o portão.", None, REFUSED),
-        ("Jarvis, destranque a fechadura e apague a luz", None, REFUSED),
-        ("Java, toque uma música.", None, "Não entendi. Ouvi: toque uma música."),
+        (["Javes, acenda a luz da recepção."], [False], "acenda a luz da recepção.", "Feito"),
+        (["Oi, JARVIS! Quanto está quente?"], [False], "Quanto está quente?", "Feito"),
+        (["Já, apague a luz."], [False], "apague a luz.", "Feito"),
+        (["Já vi, desliga a luz."], [False], "desliga a luz.", "Feito"),
+        (["Já, Jarvis, apague a luz."], [False], "apague a luz.", "Feito"),
+        (["Jazz! Desliga a luz."], [False], "Desliga a luz.", "Feito"),
+        (["Jabs, desliga a luz."], [False], "desliga a luz.", "Feito"),
+        (["Jacques, desliga a luz."], [False], "desliga a luz.", "Feito"),
+        (["Jardim, que horas são?"], [False], "que horas são?", "Feito"),
+        # Só o nome: toca o sinal e o comando dispensa repetir o nome.
+        (["Jarvis.", "Apague a luz."], [False, True], "Apague a luz.", "Feito"),
+        (["Jarvis.", "Jarvis, apague a luz."], [False, True], "apague a luz.", "Feito"),
+        (["Jarvis.", ""], [False, True], None, None),
+        # Conversa e silêncio não gastam a vez de quem chama depois, nem tocam nada.
+        (
+            ["", "Eu já apaguei a luz.", "Jarvis, apague a luz."],
+            [False] * 3,
+            "apague a luz.",
+            "Feito",
+        ),
+        (
+            ["Bom dia.", "", "Jarvis.", "Apague a luz."],
+            [False] * 3 + [True],
+            "Apague a luz.",
+            "Feito",
+        ),
+        (["Acenda a luz.", "Já vi a luz acesa.", "Janela aberta."], [False] * 3, None, None),
+        (["Jarvis, abra o portão."], [False], None, REFUSED),
+        (["Jarvis, acenda a luz e abra o portão."], [False], None, REFUSED),
+        (["Jarvis, destranque a fechadura."], [False], None, REFUSED),
+        (["Java, toque uma música."], [False], None, "Não entendi. Ouvi: toque uma música."),
     ],
 )
 async def test_command(
-    hass: HomeAssistant, heard: str, command: str | None, answer: str | None
+    hass: HomeAssistant,
+    heard: list[str],
+    chimes: list[bool],
+    command: str | None,
+    answer: str | None,
 ) -> None:
     source = Path(__file__).parents[1] / "blueprints/automation/xm_nvr/comando_por_voz.yaml"
     target = Path(hass.config.path("blueprints/automation/xm_nvr_test/voz.yaml"))
     await hass.async_add_executor_job(lambda: target.parent.mkdir(parents=True, exist_ok=True))
     await hass.async_add_executor_job(shutil.copy, source, target)
     commands: list[str] = []
+    played: list[bool] = []
 
     async def listen(call: ServiceCall) -> dict:
         assert call.data["entity_id"] == [SPEAKER]
-        return {SPEAKER: {"text": heard}}
+        played.append(call.data["chime"])
+        return {SPEAKER: {"text": heard[len(played) - 1]}}
 
     async def process(call: ServiceCall) -> dict:
         assert call.data["language"] == "pt-BR"
@@ -70,9 +90,10 @@ async def test_command(
 
     hass.bus.async_fire("ha_vision_attention", {"camera": "outra"})
     await hass.async_block_till_done()
-    assert not spoken and not commands
+    assert not played and not spoken and not commands
 
     hass.bus.async_fire("ha_vision_attention", {"camera": "lab"})
     await hass.async_block_till_done()
+    assert played == chimes
     assert commands == ([command] if command else [])
     assert [call.data["message"] for call in spoken] == ([answer] if answer else [])

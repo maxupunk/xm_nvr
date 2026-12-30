@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock, patch
 from homeassistant.config_entries import SOURCE_REAUTH, SOURCE_USER, ConfigEntryState
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
 from homeassistant.data_entry_flow import FlowResultType
-from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.setup import async_setup_component
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_mock_service
@@ -56,6 +56,12 @@ async def test_entities_follow_events_and_unload(
         f"{INFO.serial}_{k}"
         for k in ("connection", "ch1_motion", "ch1_person", "ch1_face", "ch1_speaker", "ch2_motion")
     }
+    devices = {
+        next(iter(device.identifiers))[1]: device
+        for device in dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)
+    }
+    assert devices[f"{INFO.serial}_ch1"].via_device_id == devices[INFO.serial].id
+
     session.push(0, "appEventHumanDetectAlarm", True)
     session.push(1, "Novidade", True)
     await settle(hass)
@@ -77,16 +83,23 @@ async def test_entities_follow_events_and_unload(
 async def test_reconnect_clears_stuck_detection(
     hass: HomeAssistant, entry: MockConfigEntry, session: FakeSession, open_mock: AsyncMock
 ) -> None:
-    with patch("custom_components.xm_nvr.hub.RECONNECT_MIN_S", 0.05):
+    network_back = asyncio.Event()
+
+    async def reconnect(*_: object) -> FakeSession:
+        await network_back.wait()
+        return session
+
+    with patch("custom_components.xm_nvr.hub.RECONNECT_MIN_S", 0):
         await setup(hass, entry)
         open_mock.reset_mock()
+        open_mock.side_effect = reconnect
         session.push(0, "VideoMotion", True)
         await settle(hass)
         assert state(hass, "ch1_motion") == "on"
         session.drop()
         await settle(hass)
         assert state(hass, "ch1_motion") == "unavailable"
-        await asyncio.sleep(0.1)
+        network_back.set()
         await settle(hass)
     assert state(hass, "ch1_motion") == "off"
     open_mock.assert_awaited_once()
@@ -100,7 +113,6 @@ async def test_auth_failure_while_running_stops_and_asks_reauth(
         open_mock.reset_mock()
         open_mock.side_effect = DvripAuthError("205")
         session.drop()
-        await asyncio.sleep(0.05)
         await settle(hass)
     open_mock.assert_awaited_once()
     assert [f["context"]["source"] for f in hass.config_entries.flow.async_progress()] == [

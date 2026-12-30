@@ -42,8 +42,11 @@ def _connection(data: Mapping[str, Any]) -> tuple[str, int, str, str]:
 class XmNvrHub:
     """Estado compartilhado pelas entidades de um NVR."""
 
-    def __init__(self, hass: HomeAssistant, entry: XmNvrConfigEntry, info: NvrInfo) -> None:
+    def __init__(
+        self, hass: HomeAssistant, entry: XmNvrConfigEntry, info: NvrInfo, device_id: str
+    ) -> None:
         self.info = info
+        self.device_id = device_id
         self.connected = False
         self.talk_lock = asyncio.Lock()
         self.unknown_events: Counter[str] = Counter()

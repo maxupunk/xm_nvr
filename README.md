@@ -74,7 +74,7 @@ response_variable: escuta
 ```
 
 - O texto fica em `escuta['media_player.nvr_recepcao_speaker'].text`.
-- Só ouve quando a ação é chamada, e nada é guardado, a menos que você informe `filename`.
+- Só ouve quando a ação é chamada, e a gravação nunca é guardada.
 - O microfone precisa estar ligado na câmera, e o usuário do NVR, ter visualização ao vivo.
 - Se ninguém falar, o texto volta vazio e nada é enviado para a transcrição.
 - O microfone também capta o alto-falante: espere a câmera terminar um aviso antes de chamar a ação.
@@ -84,10 +84,12 @@ response_variable: escuta
 O blueprint **Comando de voz pela câmera** (`blueprints/automation/xm_nvr/comando_por_voz.yaml`) atende
 quem o [HA Vision](https://github.com/maxupunk/ha-vision) conhece:
 
-1. A pessoa olha para a câmera por 2 segundos, com **Detectar olhar** ligado no HA Vision.
-2. A câmera toca um sinal e ouve.
-3. Se a frase tiver o nome escolhido ("Jarvis, acenda a luz da sala"), o comando é executado e
-   respondido pela câmera. Sem o nome, nada acontece.
+1. A pessoa olha para a câmera, com **Detectar olhar** ligado no HA Vision. O microfone abre em
+   silêncio, por até três frases.
+2. Ela chama pelo nome:
+   - **"Jarvis, acenda a luz da sala"**: o comando é executado e respondido pela câmera.
+   - **"Jarvis"**: a câmera toca um sinal e espera o comando.
+3. Sem o nome, nada acontece e nenhum som é tocado.
 
 > **Uma foto pode enganar o reconhecimento de rosto.** Por isso só valem os assuntos permitidos (de
 > fábrica, luzes e perguntas), e portas, fechaduras e alarmes ficam bloqueados. Libere ao Assist apenas

@@ -25,7 +25,6 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Cria a conexão do NVR e um sensor por detecção suportada em cada canal."""
-    # O NVR vem primeiro: seu dispositivo precisa existir antes dos canais (via_device).
     async_add_entities(
         [
             NvrConnectionSensor(entry),
