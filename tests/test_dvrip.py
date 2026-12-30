@@ -35,6 +35,7 @@ class FakeNvr:
         self.talk_ret = 100
         self.configs: dict[str, object] = {}
         self.config_ret = 100
+        self.keepalive = asyncio.Event()
 
     async def __aenter__(self) -> FakeNvr:
         self.server = await asyncio.start_server(self._serve, "127.0.0.1", 0)
@@ -62,6 +63,8 @@ class FakeNvr:
                 self.received.append(
                     (message_id, protocol.decode_body(await reader.readexactly(size)))
                 )
+                if message_id == 1006:
+                    self.keepalive.set()
                 body = {"Ret": 100, **replies.get(message_id, {})}
                 name = self.received[-1][1].get("Name")
                 if message_id == 1042:
@@ -145,15 +148,18 @@ async def test_silence_is_a_lost_connection(monkeypatch: pytest.MonkeyPatch) -> 
 
 async def test_keepalive_is_sent(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(client, "KEEPALIVE_S", 0.02)
-    monkeypatch.setattr(client, "SILENCE_LIMIT_S", 0.5)
     async with FakeNvr() as nvr:
         session = await nvr.open()
         await session.subscribe()
-        with pytest.raises(TimeoutError):
-            async with asyncio.timeout(0.2):
-                await anext(session.events())
+        waiting = asyncio.ensure_future(anext(session.events()))
+        # Espera pela mensagem, e não por um tempo fixo, que falha em máquina ocupada.
+        async with asyncio.timeout(30):
+            await nvr.keepalive.wait()
+        assert not waiting.done()
+        waiting.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await waiting
         await session.close()
-    assert any(message_id == 1006 for message_id, _ in nvr.received)
 
 
 async def test_connection_refused() -> None:
