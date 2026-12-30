@@ -2,8 +2,9 @@ blueprint:
   name: Comando de voz pela câmera
   description: >-
     Quem é conhecido olha para a câmera, ela toca um sinal e ouve o comando: "Acenda a luz" ou "Master,
-    acenda a luz". Se não entender, toca o sinal e ouve mais uma vez. Precisa do HA Vision com
-    **Detectar olhar** ligado na câmera.
+    acenda a luz". Se não entender, toca o sinal e ouve mais uma vez. Se o sinal tocou por engano, diga
+    "Não estou falando com você": o HA Vision guarda o exemplo para ajustar a detecção. Precisa do HA
+    Vision 0.6 com **Detectar olhar** ligado na câmera.
   domain: automation
   homeassistant:
     min_version: "2024.10.0"
@@ -56,6 +57,13 @@ blueprint:
       selector:
         text:
           multiple: true
+    enganos:
+      name: Frases que avisam de um engano
+      description: Ditas depois do sinal, encerram a escuta e guardam o exemplo. Aceita expressão regular.
+      default: ["falando com voc[êe]", "n[ãa]o (?:é|era|foi) (?:com|pra|para) voc[êe]"]
+      selector:
+        text:
+          multiple: true
     agente:
       name: Quem executa o comando
       default: conversation.home_assistant
@@ -104,6 +112,8 @@ actions:
       bloqueados: !input bloqueados
       direto: "{{ '(?i)\\\\W*(?:' ~ diretos | join('|') ~ ')\\\\b' if diretos else '(?!)' }}"
       permitido: "{{ '(?i)\\\\b(?:' ~ permitidos | join('|') ~ ')\\\\b' }}"
+      enganos: !input enganos
+      engano: false
       chamado: false
       comando: ""
   # O sinal diz "pode falar". Só o nome, ou uma frase não entendida, dá direito a mais uma escuta.
@@ -118,12 +128,28 @@ actions:
         - variables:
             texto: "{{ escuta[alto_falante].text }}"
             chamado: "{{ chamado or texto is match(chamada) }}"
+            engano: "{{ enganos | length > 0 and texto is search('(?i)' ~ enganos | join('|')) }}"
             comando: >-
               {{ texto | regex_replace(chamada, '') | trim if chamado
                  else texto if texto is match(direto) and texto is search(permitido) }}
-      until: "{{ comando != '' or texto == '' or repeat.index >= 2 }}"
-  - condition: "{{ comando != '' }}"
+      until: "{{ engano or comando != '' or texto == '' or repeat.index >= 2 }}"
+  - condition: "{{ engano or comando != '' }}"
+  # Só registra o que se sabe: um comando confirma o olhar, a frase de engano o desmente.
+  - action: ha_vision.label_gaze
+    continue_on_error: true
+    data:
+      camera: !input camera
+      timestamp: "{{ trigger.event.data.timestamp }}"
+      intended: "{{ not engano }}"
   - choose:
+      - conditions: "{{ engano }}"
+        sequence:
+          - action: tts.speak
+            target:
+              entity_id: !input voz
+            data:
+              media_player_entity_id: !input alto_falante
+              message: Certo, anotado.
       - conditions: "{{ comando is search('(?i)\\\\b(?:' ~ bloqueados | join('|') ~ ')') }}"
         sequence:
           - action: tts.speak

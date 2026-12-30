@@ -12,6 +12,7 @@ import pytest
 from pytest_homeassistant_custom_component.common import async_mock_service
 
 SPEAKER = "media_player.lab"
+MISTAKE = "Certo, anotado."
 REFUSED = "Esse comando não está liberado por voz."
 
 
@@ -38,6 +39,7 @@ async def _run(hass: HomeAssistant, heard: list[str], **inputs: Any) -> tuple[li
     hass.services.async_register(
         "xm_nvr", "listen", listen, supports_response=SupportsResponse.ONLY
     )
+    labels = async_mock_service(hass, "ha_vision", "label_gaze")
     hass.services.async_register(
         "conversation", "process", process, supports_response=SupportsResponse.OPTIONAL
     )
@@ -53,10 +55,14 @@ async def _run(hass: HomeAssistant, heard: list[str], **inputs: Any) -> tuple[li
     await hass.async_block_till_done()
     assert not listened and not spoken and not commands
 
-    hass.bus.async_fire("ha_vision_attention", {"camera": "lab"})
+    hass.bus.async_fire("ha_vision_attention", {"camera": "lab", "timestamp": 5.25})
     await hass.async_block_till_done()
     assert listened == heard
-    return commands, [call.data["message"] for call in spoken]
+    answers = [call.data["message"] for call in spoken]
+    # Quem recebeu resposta confirmou ou desmentiu o olhar; sem resposta, nada é registrado.
+    label = {"camera": "lab", "timestamp": 5.25, "intended": answers != [MISTAKE]}
+    assert [call.data for call in labels] == ([label] if answers else [])
+    return commands, answers
 
 
 @pytest.mark.parametrize(
@@ -74,6 +80,10 @@ async def _run(hass: HomeAssistant, heard: list[str], **inputs: Any) -> tuple[li
         (["A matter.", "Master, apague a luz."], "apague a luz.", "Feito"),
         (["Dance at song.", "Liga a luz."], "Liga a luz.", "Feito"),
         (["Master.", ""], None, None),
+        # O sinal tocou por engano.
+        (["Não estou falando com você."], None, MISTAKE),
+        (["Eu não tava falando com você, Master, liga a luz."], None, MISTAKE),
+        (["Tem gabinete aí?", "Não era com você."], None, MISTAKE),
         # Silêncio e conversa terminam sem resposta.
         ([""], None, None),
         (["Eu já apaguei a luz.", "Apagaram a luz ontem."], None, None),

@@ -90,6 +90,9 @@ quem o [HA Vision](https://github.com/maxupunk/ha-vision) conhece:
    obrigatório em frases que não começam com um comando claro; a lista é configurável.
 4. A câmera executa e responde. Se não entender, ou se ouvir só o nome, toca o sinal e ouve mais uma
    vez.
+5. Se o sinal tocou por engano, basta dizer **"Não estou falando com você"**. A foto do momento fica
+   guardada no HA Vision, junto com exemplos de olhares certos, para ajustar a detecção. Requer o HA
+   Vision 0.6.
 
 > **Uma foto pode enganar o reconhecimento de rosto.** Por isso só valem os assuntos permitidos (de
 > fábrica, luzes e perguntas), e portas, fechaduras e alarmes ficam bloqueados. Libere ao Assist apenas
